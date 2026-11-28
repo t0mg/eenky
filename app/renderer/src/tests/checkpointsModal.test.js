@@ -23,7 +23,8 @@ describe('Checkpoints Modal and Sidebar Integration', () => {
     }
   });
 
-  it('renders "XX checkpoints reached" as plain text in Sidebar when only unnamed checkpoints are found', () => {
+  it('renders clickable checkpoints item in Sidebar even when only unnamed checkpoints are found', async () => {
+    const uiStore = useUiStore();
     const projectStore = useProjectStore();
     projectStore.setAutoPlayerEnabled(true);
     projectStore.setAutoPlayerStats({
@@ -31,13 +32,55 @@ describe('Checkpoints Modal and Sidebar Integration', () => {
       checkpointsDiscoveredCount: 3,
       namedCheckpointsCount: 0,
       unnamedCheckpointsCount: 3,
-      checkpointsDetails: []
+      checkpointsDetails: [
+        { name: '(3 unnamed checkpoints)', count: 50, percentage: 100, isUnnamed: true }
+      ],
+      checkpointsByKnotDetails: [
+        { knot: 'sect1', count: 50, percentage: 100, isUnnamed: true, titles: [] },
+        { knot: 'sect2', count: 30, percentage: 60, isUnnamed: true, titles: [] },
+        { knot: 'sect3', count: 20, percentage: 40, isUnnamed: true, titles: [] }
+      ]
     });
 
+    const openModalSpy = vi.spyOn(uiStore, 'openModal');
+
     const wrapper = mount(Sidebar);
-    expect(wrapper.text()).toContain('No issues found across 50 runs');
-    expect(wrapper.text()).toContain('3 checkpoints reached');
-    expect(wrapper.find('.auto-player-checkpoint-item').exists()).toBe(false);
+    expect(wrapper.text()).toContain('No issues found across 50 runs.');
+    const item = wrapper.find('.auto-player-checkpoint-item');
+    expect(item.exists()).toBe(true);
+    expect(item.find('.occurrence-badge').text()).toBe('3 checkpoints found');
+    expect(item.find('.issue-message').text()).toBe('Click for details');
+
+    await item.trigger('click');
+    expect(openModalSpy).toHaveBeenCalledWith('checkpoints');
+  });
+
+  it('defaults Checkpoints modal to Knot mode when only unnamed checkpoints exist', () => {
+    const uiStore = useUiStore();
+    const projectStore = useProjectStore();
+
+    projectStore.setAutoPlayerStats({
+      runsCompleted: 50,
+      checkpointsDiscoveredCount: 2,
+      namedCheckpointsCount: 0,
+      unnamedCheckpointsCount: 2,
+      checkpointsDetails: [
+        { name: '(2 unnamed checkpoints)', count: 50, percentage: 100, isUnnamed: true }
+      ],
+      checkpointsByKnotDetails: [
+        { knot: 'sect1', count: 50, percentage: 100, isUnnamed: true, titles: [] },
+        { knot: 'sect17', count: 25, percentage: 50, isUnnamed: true, titles: [] }
+      ]
+    });
+
+    uiStore.openModal('checkpoints');
+    const wrapper = mount(Modals);
+
+    expect(wrapper.find('.toggle-mode-label.active').text()).toBe('Knot');
+    expect(wrapper.find('.switch-input').element.checked).toBe(false);
+    expect(wrapper.text()).toContain('sect1');
+    expect(wrapper.text()).toContain('sect17');
+    expect(wrapper.text()).toContain('(unnamed)');
   });
 
   it('renders "XX checkpoints found, click for details" in Sidebar when named chapters exist', async () => {

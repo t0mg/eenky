@@ -283,8 +283,6 @@ const messageLines = computed(() => {
   return msg.split('\n');
 });
 
-const isKnotMode = ref(false);
-
 const checkpointStats = computed(() => {
   const stats = projectStore.autoPlayerStats || {};
   return {
@@ -296,6 +294,11 @@ const checkpointStats = computed(() => {
     knotList: stats.checkpointsByKnotDetails || []
   };
 });
+
+const defaultCheckpointKnotMode = () =>
+  checkpointStats.value.namedCount === 0 && checkpointStats.value.unnamedCount > 0;
+
+const isKnotMode = ref(defaultCheckpointKnotMode());
 
 function formatKnotTitles(titles, isUnnamed) {
   if (isUnnamed || !titles || titles.length === 0) {
@@ -395,7 +398,7 @@ watch(
     if (isOpen) {
       previousActiveElement = document.activeElement;
       if (uiStore.modalState.type === 'checkpoints') {
-        isKnotMode.value = false;
+        isKnotMode.value = defaultCheckpointKnotMode();
       }
       if (uiStore.modalState.type === 'stats') {
         statsData.value = null;

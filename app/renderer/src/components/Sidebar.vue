@@ -115,21 +115,16 @@
           <div v-if="projectStore.autoPlayerIssues.length === 0" class="auto-player-msg">
             <span v-if="projectStore.autoPlayerStatus === 'running'">
               Fuzzing story paths ({{ projectStore.autoPlayerStats.runsCompleted.toLocaleString() }} runs)...
-              <span v-if="checkpointSummary.text && checkpointSummary.isOnlyUnnamed"> ({{ checkpointSummary.text }})</span>
             </span>
             <span v-else-if="projectStore.autoPlayerStats.runsCompleted > 0">
-              No issues found across {{ projectStore.autoPlayerStats.runsCompleted.toLocaleString() }} runs<span v-if="checkpointSummary.text && checkpointSummary.isOnlyUnnamed"> ({{ checkpointSummary.text }})</span>.
+              No issues found across {{ projectStore.autoPlayerStats.runsCompleted.toLocaleString() }} runs.
             </span>
             <span v-else class="muted">Waiting for story compilation...</span>
           </div>
 
-          <div v-if="checkpointSummary.text && checkpointSummary.isOnlyUnnamed && projectStore.autoPlayerIssues.length > 0" class="auto-player-subbar">
-            <span>{{ checkpointSummary.text }}</span>
-          </div>
-
           <!-- Checkpoints notification item in the style of other fuzzer notifications -->
           <div 
-            v-if="checkpointSummary.text && !checkpointSummary.isOnlyUnnamed"
+            v-if="checkpointSummary.count > 0"
             class="issue-item auto-player-issue-item auto-player-checkpoint-item"
             @click="openCheckpointsModal"
             title="Click to view checkpoints &amp; chapters details"
@@ -212,32 +207,22 @@ const openCheckpointsModal = () => {
 
 const checkpointSummary = computed(() => {
   const stats = projectStore.autoPlayerStats;
-  if (!stats) return { text: '', isOnlyUnnamed: false, count: 0 };
+  if (!stats) return { text: '', countText: '', actionText: '', isOnlyUnnamed: false, count: 0 };
   const named = stats.namedCheckpointsCount || 0;
   const unnamed = stats.unnamedCheckpointsCount || 0;
   const total = stats.checkpointsDiscoveredCount || 0;
 
   if (total === 0) {
-    return { text: '', isOnlyUnnamed: false, count: 0 };
-  }
-
-  if (named === 0 && unnamed > 0) {
-    const word = unnamed === 1 ? 'checkpoint' : 'checkpoints';
-    return {
-      text: `${unnamed} ${word} reached`,
-      countText: `${unnamed} ${word} reached`,
-      actionText: '',
-      isOnlyUnnamed: true,
-      count: unnamed
-    };
+    return { text: '', countText: '', actionText: '', isOnlyUnnamed: false, count: 0 };
   }
 
   const word = total === 1 ? 'checkpoint' : 'checkpoints';
+  const isOnlyUnnamed = named === 0 && unnamed > 0;
   return {
     text: `${total} ${word} found, click for details`,
     countText: `${total} ${word} found`,
     actionText: 'Click for details',
-    isOnlyUnnamed: false,
+    isOnlyUnnamed,
     count: total
   };
 });

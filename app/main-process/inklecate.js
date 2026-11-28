@@ -28,6 +28,33 @@ if (process.platform == "darwin" || process.platform == "linux") {
 
 var sessions = {};
 
+function getParentTraversalDepth(relPath) {
+    if (!relPath) return 0;
+    let depth = 0;
+    let minDepth = 0;
+    for (const seg of String(relPath).split(/[\\/]+/)) {
+        if (!seg || seg === '.') continue;
+        if (seg === '..') {
+            depth -= 1;
+            if (depth < minDepth) minDepth = depth;
+        } else {
+            depth += 1;
+        }
+    }
+    return -minDepth;
+}
+
+function getStagingRoot(uniqueDirPath, compileInstruction) {
+    let maxUp = getParentTraversalDepth(compileInstruction.mainName);
+    if (compileInstruction.updatedFiles) {
+        for (const relativePath in compileInstruction.updatedFiles) {
+            const up = getParentTraversalDepth(relativePath);
+            if (up > maxUp) maxUp = up;
+        }
+    }
+    if (maxUp === 0) return uniqueDirPath;
+    return path.join(uniqueDirPath, ...Array(maxUp).fill('_'));
+}
 
 function compile(compileInstruction, requester) {
 
@@ -36,31 +63,40 @@ function compile(compileInstruction, requester) {
     console.log(`Launching inklecate for session id '${sessionId}'`);
 
     var uniqueDirPath = path.join(tempInkPath, compileInstruction.namespace);
+    var stagingRoot = getStagingRoot(uniqueDirPath, compileInstruction);
+    var resolvedUniqueDir = path.resolve(uniqueDirPath);
+    var mainInkPath;
+    var injectedSeedLine = false;
 
-    // TODO: handle errors
-    mkdirp.sync(uniqueDirPath);
+    try {
+        mkdirp.sync(stagingRoot);
 
-    // Write out updated files
-    for(var relativePath in compileInstruction.updatedFiles) {
+        // Write out updated files
+        for(var relativePath in compileInstruction.updatedFiles) {
+            var normalizedRelPath = relativePath.replace(/\\/g, '/');
+            var fullInkPath = path.resolve(stagingRoot, normalizedRelPath);
+            if (fullInkPath !== resolvedUniqueDir && !fullInkPath.startsWith(resolvedUniqueDir + path.sep)) {
+                throw new Error(`Refusing to write include outside compile directory: ${relativePath}`);
+            }
+            var inkFileContent = compileInstruction.updatedFiles[relativePath];
 
-        var fullInkPath = path.join(uniqueDirPath, relativePath);
-        var inkFileContent = compileInstruction.updatedFiles[relativePath];
-
-        if( path.dirname(relativePath) != "." ) {
-            var fullDir = path.dirname(fullInkPath);
-            mkdirp.sync(fullDir);
+            mkdirp.sync(path.dirname(fullInkPath));
+            fs.writeFileSync(fullInkPath, inkFileContent);
         }
 
-        fs.writeFileSync(fullInkPath, inkFileContent);
-    }
+        mainInkPath = path.resolve(stagingRoot, compileInstruction.mainName.replace(/\\/g, '/'));
 
-    var mainInkPath = path.join(uniqueDirPath, compileInstruction.mainName);
-
-    var injectedSeedLine = false;
-    if (compileInstruction.play && compileInstruction.seed !== undefined && compileInstruction.seed !== null) {
-        var mainContent = (compileInstruction.updatedFiles && compileInstruction.updatedFiles[compileInstruction.mainName]) || fs.readFileSync(mainInkPath, 'utf8');
-        fs.writeFileSync(mainInkPath, `~ SEED_RANDOM(${compileInstruction.seed})\n` + mainContent);
-        injectedSeedLine = true;
+        if (compileInstruction.play && compileInstruction.seed !== undefined && compileInstruction.seed !== null) {
+            var mainContent = (compileInstruction.updatedFiles && compileInstruction.updatedFiles[compileInstruction.mainName]) || fs.readFileSync(mainInkPath, 'utf8');
+            fs.writeFileSync(mainInkPath, `~ SEED_RANDOM(${compileInstruction.seed})\n` + mainContent);
+            injectedSeedLine = true;
+        }
+    } catch (err) {
+        console.error(`Failed to stage ink files for session '${sessionId}':`, err);
+        if (requester && !requester.isDestroyed()) {
+            requester.send('play-story-unexpected-error', err.message || String(err), sessionId);
+        }
+        return;
     }
 
     var inklecateOptions = ["-ckj"];
@@ -305,6 +341,13 @@ function compile(compileInstruction, requester) {
         console.log(` - Ended inklecate session id ${sessionId}`);
     };
 
+    playProcess.on('error', (err) => {
+        console.error(`Failed to spawn inklecate for session '${sessionId}':`, err);
+        if (requester && !requester.isDestroyed()) {
+            requester.send('play-story-unexpected-error', err.message || String(err), sessionId);
+        }
+        delete sessions[sessionId];
+    });
     playProcess.on('close', processCloseExit);
     playProcess.on('exit', processCloseExit);
 }

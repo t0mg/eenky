@@ -363,35 +363,33 @@ export class FuzzerEngine {
       };
     }
 
-    if (!issue && activeCheckpoints.size > this.maxCheckpointsPerRun) {
-      let latestCpKnot = 'Unknown';
-      for (const [, cp] of activeCheckpoints.entries()) {
-        latestCpKnot = cp.knotOrPath;
+    const checkpointsInRun = [];
+    const namedInRun = new Set();
+    const unnamedInRun = new Set();
+    let latestNamedCpKnot = 'Unknown';
+    for (const [, cp] of activeCheckpoints.entries()) {
+      checkpointsInRun.push(cp);
+      if (cp.isNamed && cp.title) {
+        namedInRun.add(cp.title);
+        latestNamedCpKnot = cp.knotOrPath;
+      } else {
+        unnamedInRun.add(cp.knotOrPath);
       }
+    }
+
+    if (!issue && namedInRun.size > this.maxCheckpointsPerRun) {
       let stateJson = null;
       try {
         stateJson = story.state?.ToJson();
       } catch (_) {}
       issue = {
         type: 'excessive_checkpoints',
-        message: `Runaway checkpoints: playthrough accumulated ${activeCheckpoints.size} active checkpoints. Checkpoints should mark major chapters; having more than ${this.maxCheckpointsPerRun} in a single run degrades menu navigation and save performance.`,
+        message: `Runaway checkpoints: playthrough accumulated ${namedInRun.size} active checkpoints. Named checkpoints should mark major chapters; having more than ${this.maxCheckpointsPerRun} in a single run degrades menu navigation and save performance.`,
         turnCount: turn,
-        knotOrPath: latestCpKnot,
+        knotOrPath: latestNamedCpKnot,
         stateHistory,
         finalStateJson: stateJson
       };
-    }
-
-    const checkpointsInRun = [];
-    const namedInRun = new Set();
-    const unnamedInRun = new Set();
-    for (const [, cp] of activeCheckpoints.entries()) {
-      checkpointsInRun.push(cp);
-      if (cp.isNamed && cp.title) {
-        namedInRun.add(cp.title);
-      } else {
-        unnamedInRun.add(cp.knotOrPath);
-      }
     }
 
     const actualSeed = (story && story.state && story.state.storySeed !== undefined && story.state.storySeed !== null)
@@ -410,7 +408,7 @@ export class FuzzerEngine {
       checkpointsInRun,
       namedCheckpointsDiscovered: Array.from(namedInRun),
       unnamedCheckpointsDiscovered: Array.from(unnamedInRun),
-      activeCheckpointCount: activeCheckpoints.size,
+      activeCheckpointCount: namedInRun.size,
       seed: actualSeed
     };
   }

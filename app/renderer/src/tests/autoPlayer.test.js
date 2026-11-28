@@ -457,6 +457,51 @@ Third knot
     expect(stats.checkpointsDetails.find(c => c.name === 'Chapter 30')).toBeDefined();
   });
 
+  it('does not trigger runaway checkpoints warning for unnamed checkpoints', () => {
+    // 30 unnamed checkpoints across distinct knots (overwrite single unnamed slot in firmware)
+    let ink = '-> k1\n';
+    for (let i = 1; i <= 30; i++) {
+      ink += `=== k${i} ===\nLine ${i}\n# CHECKPOINT\n`;
+      ink += i < 30 ? `* [Next] -> k${i + 1}\n` : '-> END\n';
+    }
+
+    const json = compileInk(ink);
+    const engine = new FuzzerEngine({ maxCheckpointsPerRun: 25 });
+    const result = engine.runSingleSimulation(json);
+
+    expect(result.issue).toBeNull();
+    expect(result.success).toBe(true);
+    expect(result.activeCheckpointCount).toBe(0);
+
+    engine.recordSimulationResult(result);
+    const stats = engine.getStats();
+    expect(stats.namedCheckpointsCount).toBe(0);
+    expect(stats.unnamedCheckpointsCount).toBe(30);
+    expect(stats.checkpointsDiscoveredCount).toBe(30);
+    expect(stats.checkpointsByKnotDetails.length).toBe(30);
+    expect(stats.uniqueIssuesCount).toBe(0);
+  });
+
+  it('counts only named checkpoints toward the runaway checkpoints threshold in mixed stories', () => {
+    // 20 named + 15 unnamed = 35 total, but only 20 named (under threshold of 25)
+    let ink = '-> k1\n';
+    for (let i = 1; i <= 20; i++) {
+      ink += `=== k${i} ===\nNamed ${i}\n# CHECKPOINT: Chapter ${i}\n-> k${i + 1}\n`;
+    }
+    for (let i = 21; i <= 35; i++) {
+      ink += `=== k${i} ===\nUnnamed ${i}\n# CHECKPOINT\n`;
+      ink += i < 35 ? `-> k${i + 1}\n` : '-> END\n';
+    }
+
+    const json = compileInk(ink);
+    const engine = new FuzzerEngine({ maxCheckpointsPerRun: 25 });
+    const result = engine.runSingleSimulation(json);
+
+    expect(result.issue).toBeNull();
+    expect(result.success).toBe(true);
+    expect(result.activeCheckpointCount).toBe(20);
+  });
+
   it('autoPlayer controller toggles enabled state and updates store', () => {
     const projectStore = useProjectStore();
     expect(projectStore.autoPlayerEnabled).toBe(true);
