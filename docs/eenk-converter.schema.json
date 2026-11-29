@@ -1,0 +1,176 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/t0mg/eenky/master/docs/eenk-converter.schema.json",
+  "title": "eenk Story Converter Manifest",
+  "description": "Manifest describing how eenky downloads, converts, and exports stories from a converter repository.",
+  "type": "object",
+  "required": ["id", "name", "runtime", "items"],
+  "properties": {
+    "$schema": {
+      "type": "string",
+      "description": "Optional JSON Schema reference for editor validation."
+    },
+    "schemaVersion": {
+      "const": 1,
+      "description": "Manifest schema version (must be 1)."
+    },
+    "id": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Stable unique identifier for this converter."
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Display name shown in the Story Converter wizard."
+    },
+    "description": {
+      "type": "string",
+      "description": "Short description of the converter project."
+    },
+    "author": {
+      "type": "string",
+      "description": "Attribution for the converter and/or original works."
+    },
+    "homepage": {
+      "type": "string",
+      "format": "uri",
+      "description": "Homepage or repository URL."
+    },
+    "notes": {
+      "oneOf": [
+        { "type": "string" },
+        { "type": "array", "items": { "type": "string" } }
+      ],
+      "description": "Optional converter-wide notes displayed above the book list."
+    },
+    "licenseNotice": {
+      "type": "object",
+      "description": "Optional license notice shown before book selection. Omit to skip the license step.",
+      "anyOf": [
+        { "required": ["title"] },
+        { "required": ["summary"] }
+      ],
+      "properties": {
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Title shown as the License step heading."
+        },
+        "summary": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Plain-text summary of the license terms."
+        },
+        "url": {
+          "type": "string",
+          "pattern": "^https?://",
+          "description": "Optional URL to the full license."
+        }
+      },
+      "additionalProperties": false
+    },
+    "runtime": {
+      "type": "object",
+      "required": ["entrypoint"],
+      "properties": {
+        "type": {
+          "const": "pyodide",
+          "default": "pyodide",
+          "description": "Sandboxed execution runtime."
+        },
+        "entrypoint": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Path to the Python entrypoint script relative to the repository root."
+        },
+        "args": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "CLI arguments passed to entrypoint. Supports {item.id}."
+        },
+        "env": {
+          "type": "object",
+          "additionalProperties": { "type": "string" },
+          "description": "Environment variables set during execution. Supports {materialsDir} and {workDir}."
+        },
+        "packages": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 },
+          "description": "Optional Pyodide packages loaded via pyodide.loadPackage()."
+        }
+      },
+      "additionalProperties": false
+    },
+    "items": {
+      "type": "array",
+      "minItems": 1,
+      "description": "Books or stories produced by this converter.",
+      "items": {
+        "type": "object",
+        "required": ["id", "title", "outputInk", "outputName"],
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Unique item identifier within the manifest."
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Display title shown in the Select Books step."
+          },
+          "lastUpdateTime": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Optional ISO-8601 date or timestamp used to detect story updates."
+          },
+          "notes": {
+            "oneOf": [
+              { "type": "string" },
+              { "type": "array", "items": { "type": "string" } }
+            ],
+            "description": "Optional per-item notes displayed under the item title."
+          },
+          "outputInk": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Path to the generated main .ink file relative to the repository root."
+          },
+          "outputName": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9._-]+$",
+            "description": "Safe base filename for exported .eenk package or Ink project folder."
+          },
+          "downloads": {
+            "type": "array",
+            "description": "Optional external source files downloaded into /materials before conversion.",
+            "items": {
+              "type": "object",
+              "required": ["url", "dest"],
+              "properties": {
+                "url": {
+                  "type": "string",
+                  "pattern": "^https?://",
+                  "description": "HTTP(S) URL of the source file."
+                },
+                "dest": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "Relative destination path inside /materials."
+                },
+                "extractTo": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "Optional relative directory inside /materials to extract a ZIP archive into."
+                }
+              },
+              "additionalProperties": false
+            }
+          }
+        },
+        "additionalProperties": false
+      }
+    }
+  }
+}

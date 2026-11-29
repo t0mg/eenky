@@ -65,6 +65,7 @@ eenky started as a hack to help develop [eenk](https://github.com/t0mg/eenk), an
 - **Embedded Desktop Simulator**: Pixel-accurate e-ink preview of the 800×480 display compiled directly from the `eenk` firmware (SDL2 backend).
 - **USB Device Manager**: Transfer stories, fonts, and save games directly to the device via Web Serial without removing the SD card.
 - **Firmware Flasher**: Wizard-style firmware installer for updating hardware over USB.
+- **Story Converter**: Wizard-style converter that fetches compatible gamebook/story repositories (such as Project Aon's Lone Wolf) and compiles them locally inside a sandboxed Python (Pyodide) runtime into `.eenk` packages or editable Ink projects. See the [Story Converter & Manifest Specification](docs/story-converter.md) to author your own `eenk-converter.json` repository.
 
 ## Prerequisites
 
