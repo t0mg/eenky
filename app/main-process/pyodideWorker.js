@@ -40,7 +40,7 @@ function safeUnmount(FS, mountPoint) {
 parentPort.on('message', async (msg) => {
     if (!msg || msg.type !== 'run') return;
 
-    const { id, workDir, materialsDir, entrypoint, args = [], env = {} } = msg;
+    const { id, workDir, materialsDir, entrypoint, args = [], env = {}, packages = [] } = msg;
     const sendLog = (text) => {
         if (!text) return;
         const trimmed = String(text).trimEnd();
@@ -51,6 +51,11 @@ parentPort.on('message', async (msg) => {
 
     try {
         const pyodide = await ensurePyodide(sendLog);
+
+        if (Array.isArray(packages) && packages.length > 0) {
+            sendLog(`Loading Python packages: ${packages.join(', ')}...`);
+            await pyodide.loadPackage(packages);
+        }
 
         pyodide.setStdout({ batched: (line) => sendLog(line) });
         pyodide.setStderr({ batched: (line) => sendLog(line) });

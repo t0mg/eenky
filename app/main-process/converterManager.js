@@ -20,12 +20,96 @@ const path = require('path');
 const zlib = require('zlib');
 const { Worker } = require('worker_threads');
 const { app, ipcMain, dialog, shell } = require('electron');
-const { compileEenk } = require('./eenkCompiler');
-const { getCatalog, findRecipe, findItem } = require('./converterCatalog');
+const {
+    DEFAULT_MANIFEST_FILENAME,
+    getKnownRepos,
+    findKnownRepo,
+    getFallbackManifest,
+    parseGitHubRepoInput,
+    validateManifest,
+    isUpdateAvailable,
+    getCatalog,
+    findRecipe,
+    findItem
+} = require('./converterCatalog');
 
 let pyodideWorker = null;
 let activeAbortController = null;
 let activeJobId = 0;
+
+// ── Build History & Manifest Caching (Metadata Only) ─────────────────────────
+
+function getHistoryFilePath(overridePath = null) {
+    if (overridePath) return overridePath;
+    if (app && typeof app.getPath === 'function') {
+        return path.join(app.getPath('userData'), 'converter-history.json');
+    }
+    return null;
+}
+
+function readConverterHistory(overridePath = null) {
+    const filePath = getHistoryFilePath(overridePath);
+    if (!filePath || !fs.existsSync(filePath)) {
+        return { version: 1, recipes: {} };
+    }
+    try {
+        const parsed = JSON.parse(fs.readFileSync(filePath, 'utf8'));
+        if (parsed && typeof parsed === 'object' && parsed.recipes && typeof parsed.recipes === 'object') {
+            return { version: 1, recipes: parsed.recipes };
+        }
+    } catch (_) {
+        // Ignore corrupt history file
+    }
+    return { version: 1, recipes: {} };
+}
+
+function writeConverterHistory(history, overridePath = null) {
+    const filePath = getHistoryFilePath(overridePath);
+    if (!filePath) return;
+    try {
+        fs.mkdirSync(path.dirname(filePath), { recursive: true });
+        fs.writeFileSync(filePath, JSON.stringify(history, null, 2), 'utf8');
+    } catch (_) {
+        // Non-fatal metadata persistence failure
+    }
+}
+
+function recordItemBuild(recipeId, item, exportResult, overridePath = null) {
+    if (!recipeId || !item || !item.id) return;
+    const history = readConverterHistory(overridePath);
+    if (!history.recipes[recipeId]) {
+        history.recipes[recipeId] = { items: {} };
+    }
+    if (!history.recipes[recipeId].items) {
+        history.recipes[recipeId].items = {};
+    }
+    history.recipes[recipeId].items[item.id] = {
+        builtAt: new Date().toISOString(),
+        builtUpdateTime: item.lastUpdateTime || null,
+        exportMode: exportResult?.mode || 'eenk',
+        outputPath: exportResult?.outputPath || null
+    };
+    writeConverterHistory(history, overridePath);
+}
+
+function computeItemStatuses(manifest, history) {
+    const statuses = {};
+    const recipeHistory = history?.recipes?.[manifest.id]?.items || {};
+    for (const item of manifest.items || []) {
+        const record = recipeHistory[item.id];
+        if (!record) {
+            statuses[item.id] = { built: false, updateAvailable: false };
+        } else {
+            statuses[item.id] = {
+                built: true,
+                updateAvailable: isUpdateAvailable(item.lastUpdateTime, record.builtUpdateTime),
+                builtAt: record.builtAt || null,
+                builtUpdateTime: record.builtUpdateTime || null
+            };
+        }
+    }
+    return statuses;
+}
 
 // ── Paths & Utilities ────────────────────────────────────────────────────────
 
@@ -208,7 +292,7 @@ function shutdownWorker() {
     }
 }
 
-function runInPyodide({ workDir, materialsDir, entrypoint, args, env, onLog, signal }) {
+function runInPyodide({ workDir, materialsDir, entrypoint, args, env, packages = [], onLog, signal }) {
     return new Promise((resolve, reject) => {
         if (signal && signal.aborted) {
             return reject(new Error('Cancelled'));
@@ -252,8 +336,193 @@ function runInPyodide({ workDir, materialsDir, entrypoint, args, env, onLog, sig
         worker.on('error', onError);
         if (signal) signal.addEventListener('abort', onAbort, { once: true });
 
-        worker.postMessage({ type: 'run', id, workDir, materialsDir, entrypoint, args, env });
+        worker.postMessage({ type: 'run', id, workDir, materialsDir, entrypoint, args, env, packages });
     });
+}
+
+// ── Manifest Loading & Update Checks ─────────────────────────────────────────
+
+async function fetchJsonFromGitHub(repo, ref, manifestPath, fetchImpl = fetch, signal = undefined) {
+    const encodedRef = ref.split('/').map(encodeURIComponent).join('/');
+    const encodedPath = manifestPath.split('/').map(encodeURIComponent).join('/');
+    const url = `https://raw.githubusercontent.com/${repo}/${encodedRef}/${encodedPath}`;
+    const resp = await fetchImpl(url, {
+        redirect: 'follow',
+        cache: 'no-store',
+        headers: { 'Accept': 'application/json' },
+        signal
+    });
+    if (resp.status === 404) {
+        return { found: false, status: 404, url };
+    }
+    if (!resp.ok) {
+        throw new Error(`HTTP ${resp.status} ${resp.statusText} fetching ${url}`);
+    }
+    const text = await resp.text();
+    let parsed;
+    try {
+        parsed = JSON.parse(text);
+    } catch (err) {
+        throw new Error(`Invalid JSON in ${manifestPath}: ${err.message}`);
+    }
+    return { found: true, data: parsed, url };
+}
+
+/**
+ * Loads and validates an `eenk-converter.json` manifest from:
+ *   - { type: 'known', id }
+ *   - { type: 'github', input } or { type: 'github', repo, ref?, manifestPath? }
+ *   - { type: 'local', path, manifestPath? }
+ */
+async function loadManifest(sourceInput, options = {}) {
+    const { fetchImpl = fetch, historyPath = null, signal = undefined } = options;
+
+    if (!sourceInput || typeof sourceInput !== 'object') {
+        throw new Error('Missing converter source.');
+    }
+
+    let resolvedSource = null;
+    let rawManifest = null;
+    let fromFallback = false;
+
+    if (sourceInput.type === 'local') {
+        const localDir = sourceInput.path && String(sourceInput.path).trim();
+        if (!localDir || !fs.existsSync(localDir)) {
+            throw new Error(`Local converter folder not found: ${localDir || '(empty)'}`);
+        }
+        const manifestPath = sourceInput.manifestPath || DEFAULT_MANIFEST_FILENAME;
+        const absManifest = assertInsideDir(localDir, path.join(localDir, manifestPath), 'manifest');
+        if (!fs.existsSync(absManifest)) {
+            throw new Error(`Could not find ${manifestPath} in ${localDir}.`);
+        }
+        try {
+            rawManifest = JSON.parse(fs.readFileSync(absManifest, 'utf8'));
+        } catch (err) {
+            throw new Error(`Invalid JSON in ${manifestPath}: ${err.message}`);
+        }
+        resolvedSource = { type: 'local', path: path.resolve(localDir), manifestPath };
+    } else if (sourceInput.type === 'known' || sourceInput.type === 'github') {
+        let knownEntry = null;
+        let parsedGitHub = null;
+
+        if (sourceInput.type === 'known') {
+            knownEntry = findKnownRepo(sourceInput.id);
+            if (!knownEntry) {
+                throw new Error(`Unknown converter repository: ${sourceInput.id}`);
+            }
+            parsedGitHub = {
+                type: 'github',
+                repo: knownEntry.source.repo,
+                ref: knownEntry.source.ref || null,
+                manifestPath: knownEntry.source.manifestPath || DEFAULT_MANIFEST_FILENAME
+            };
+        } else {
+            if (sourceInput.input) {
+                parsedGitHub = parseGitHubRepoInput(sourceInput.input);
+            } else {
+                const base = sourceInput.repo ? String(sourceInput.repo).trim() : '';
+                const withRef = sourceInput.ref ? `${base}@${String(sourceInput.ref).trim()}` : base;
+                parsedGitHub = parseGitHubRepoInput(withRef);
+                if (sourceInput.manifestPath) {
+                    parsedGitHub.manifestPath = String(sourceInput.manifestPath).replace(/\\/g, '/').replace(/^\/+/, '');
+                }
+            }
+            knownEntry = findKnownRepo(parsedGitHub.repo);
+        }
+
+        const candidateRefs = parsedGitHub.ref ? [parsedGitHub.ref] : ['main', 'master'];
+        let matchedRef = null;
+
+        for (const ref of candidateRefs) {
+            const res = await fetchJsonFromGitHub(
+                parsedGitHub.repo,
+                ref,
+                parsedGitHub.manifestPath,
+                fetchImpl,
+                signal
+            );
+            if (res.found) {
+                rawManifest = res.data;
+                matchedRef = ref;
+                break;
+            }
+        }
+
+        if (!rawManifest) {
+            // Fall back ONLY for built-in known repos on their default branch before upstream PR merges
+            const isDefaultBranch = !parsedGitHub.ref || (knownEntry && parsedGitHub.ref === knownEntry.source.ref);
+            const fallback = (knownEntry && isDefaultBranch) ? getFallbackManifest(knownEntry.id) : null;
+            if (fallback) {
+                rawManifest = fallback;
+                matchedRef = knownEntry.source.ref || 'main';
+                fromFallback = true;
+            } else {
+                throw new Error(
+                    `Could not find ${parsedGitHub.manifestPath} in ${parsedGitHub.repo} (checked: ${candidateRefs.join(', ')}).`
+                );
+            }
+        }
+
+        resolvedSource = {
+            type: 'github',
+            repo: parsedGitHub.repo,
+            ref: matchedRef,
+            manifestPath: parsedGitHub.manifestPath
+        };
+    } else {
+        throw new Error(`Unsupported converter source type: ${sourceInput.type}`);
+    }
+
+    const manifest = validateManifest(rawManifest, { requireSource: false });
+    const history = readConverterHistory(historyPath);
+    const itemStatuses = computeItemStatuses(manifest, history);
+
+    return {
+        ok: true,
+        manifest,
+        source: resolvedSource,
+        fromFallback,
+        itemStatuses
+    };
+}
+
+/**
+ * Checks known repositories that have local build history for item updates.
+ * Silently ignores offline / network failures.
+ */
+async function checkKnownRepoUpdates(options = {}) {
+    const { fetchImpl = fetch, historyPath = null, timeoutMs = 5000 } = options;
+    const history = readConverterHistory(historyPath);
+    const repos = getKnownRepos();
+    const updates = {};
+
+    await Promise.all(repos.map(async (repoEntry) => {
+        const recipeHist = history.recipes?.[repoEntry.id]?.items;
+        if (!recipeHist || Object.keys(recipeHist).length === 0) {
+            return;
+        }
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), timeoutMs);
+        try {
+            const loaded = await loadManifest(
+                { type: 'known', id: repoEntry.id },
+                { fetchImpl, historyPath, signal: controller.signal }
+            );
+            const updatedItemIds = Object.entries(loaded.itemStatuses || {})
+                .filter(([, st]) => st && st.updateAvailable)
+                .map(([itemId]) => itemId);
+            updates[repoEntry.id] = {
+                hasUpdates: updatedItemIds.length > 0,
+                updatedItemIds
+            };
+        } catch (_) {
+            // Silently ignore network errors during background update checks
+        } finally {
+            clearTimeout(timer);
+        }
+    }));
+
+    return updates;
 }
 
 // ── Ephemeral Repo & Materials Fetching ──────────────────────────────────────
@@ -270,7 +539,8 @@ async function fetchRecipeRepo(recipe, repoDir, emitLog, signal) {
 
     if (recipe.source.type === 'github') {
         const ref = recipe.source.ref || 'main';
-        const url = `https://github.com/${recipe.source.repo}/archive/refs/heads/${ref}.zip`;
+        const encodedRef = ref.split('/').map(encodeURIComponent).join('/');
+        const url = `https://github.com/${recipe.source.repo}/archive/${encodedRef}.zip`;
         emitLog(`Downloading latest converter scripts from ${recipe.source.repo} (${ref})...`);
 
         const zipPath = `${repoDir}.zip`;
@@ -382,35 +652,28 @@ function exportPortableInkProject(srcMainInkPath, destProjectDir, options = {}) 
 
 // ── Main Conversion Entrypoint ───────────────────────────────────────────────
 
-function validateRecipe(recipe) {
-    if (!recipe || typeof recipe !== 'object') {
-        throw new Error('Invalid converter recipe configuration.');
-    }
-    if (!recipe.source || typeof recipe.source !== 'object') {
-        throw new Error('Recipe is missing a "source" definition.');
-    }
-    if (!recipe.runtime || typeof recipe.runtime !== 'object' || !recipe.runtime.entrypoint) {
-        throw new Error('Recipe is missing a "runtime.entrypoint" definition.');
-    }
-    if (!Array.isArray(recipe.items) || recipe.items.length === 0) {
-        throw new Error('Recipe must define at least one item in "items".');
-    }
-    return recipe;
+function validateRecipe(recipe, fallbackSource = null) {
+    const merged = (recipe && typeof recipe === 'object' && !recipe.source && fallbackSource)
+        ? { ...recipe, source: fallbackSource }
+        : recipe;
+    return validateManifest(merged, { requireSource: true });
 }
 
 async function runConversion(params, emitProgress, internalOverrides = null) {
     const {
         recipeId,
+        manifest = null,
+        source = null,
         recipeOverride = null,
         itemIds = [],
         exportMode = 'eenk', // 'eenk' | 'ink'
         destinationDir
     } = params || {};
 
-    const recipe = recipeOverride
-        ? validateRecipe(recipeOverride)
-        : findRecipe(recipeId);
-    if (!recipe) throw new Error(`Unknown converter recipe: ${recipeId}`);
+    const rawRecipe = recipeOverride || manifest || findRecipe(recipeId);
+    if (!rawRecipe) throw new Error(`Unknown converter recipe: ${recipeId}`);
+    const recipe = validateRecipe(rawRecipe, source);
+
     if (!Array.isArray(itemIds) || itemIds.length === 0) {
         throw new Error('Select at least one book to convert.');
     }
@@ -428,6 +691,8 @@ async function runConversion(params, emitProgress, internalOverrides = null) {
     const emit = (payload) => {
         if (emitProgress) emitProgress(payload);
     };
+
+    const historyPathOverride = internalOverrides && internalOverrides.historyPath ? internalOverrides.historyPath : null;
 
     // Single ephemeral temp directory for the entire run; always deleted in finally
     const runTempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'eenky-converter-'));
@@ -469,13 +734,14 @@ async function runConversion(params, emitProgress, internalOverrides = null) {
             const compileDir = path.join(itemTempDir, 'compile');
 
             try {
-                // Stage 2: Download fresh source materials into ephemeral temp dir
-                emit({
-                    stage: 'download',
-                    percent: itemBasePct,
-                    status: `${label}: Downloading source files...`
-                });
-                if (!internalOverrides || !internalOverrides.materialsDir) {
+                // Stage 2: Download fresh source materials into ephemeral temp dir (if any)
+                const hasDownloads = Array.isArray(item.downloads) && item.downloads.length > 0;
+                if (hasDownloads && (!internalOverrides || !internalOverrides.materialsDir)) {
+                    emit({
+                        stage: 'download',
+                        percent: itemBasePct,
+                        status: `${label}: Downloading source files...`
+                    });
                     await fetchItemMaterials(
                         item,
                         materialsDir,
@@ -486,6 +752,8 @@ async function runConversion(params, emitProgress, internalOverrides = null) {
                         },
                         signal
                     );
+                } else {
+                    fs.mkdirSync(materialsDir, { recursive: true });
                 }
 
                 // Stage 3: Copy scripts to isolated workspace and run Pyodide
@@ -508,6 +776,7 @@ async function runConversion(params, emitProgress, internalOverrides = null) {
                         entrypoint: recipe.runtime.entrypoint,
                         args: runtimeArgs,
                         env: recipe.runtime.env || {},
+                        packages: recipe.runtime.packages || [],
                         onLog: (line) => emit({ log: line }),
                         signal
                     });
@@ -517,12 +786,13 @@ async function runConversion(params, emitProgress, internalOverrides = null) {
 
                 if (signal.aborted) throw new Error('Cancelled');
 
-                const generatedInkPath = path.join(workDir, item.outputInk);
+                const generatedInkPath = assertInsideDir(workDir, path.join(workDir, item.outputInk), 'outputInk');
                 if (!fs.existsSync(generatedInkPath)) {
                     throw new Error(`Expected generated Ink file not found: ${item.outputInk}`);
                 }
 
                 // Stage 4: Export either .eenk or portable Ink project
+                let itemResult;
                 if (exportMode === 'eenk') {
                     emit({
                         stage: 'compile',
@@ -531,6 +801,7 @@ async function runConversion(params, emitProgress, internalOverrides = null) {
                     });
 
                     fs.mkdirSync(compileDir, { recursive: true });
+                    const { compileEenk } = require('./eenkCompiler');
                     const compileRes = await compileEenk(
                         generatedInkPath,
                         (line) => emit({ log: line }),
@@ -544,17 +815,21 @@ async function runConversion(params, emitProgress, internalOverrides = null) {
                         throw new Error(`Failed to produce .eenk package for ${item.title}`);
                     }
 
-                    const finalEenkPath = path.join(destinationDir, `${item.outputName}.eenk`);
+                    const finalEenkPath = assertInsideDir(
+                        destinationDir,
+                        path.join(destinationDir, `${item.outputName}.eenk`),
+                        'output file'
+                    );
                     fs.copyFileSync(compileRes.eenkPackageFile, finalEenkPath);
 
                     emit({ log: `✔ Exported ${finalEenkPath}` });
-                    results.push({
+                    itemResult = {
                         id: item.id,
                         title: item.title,
                         mode: 'eenk',
                         outputPath: finalEenkPath,
                         sizeBytes: fs.statSync(finalEenkPath).size
-                    });
+                    };
                 } else {
                     emit({
                         stage: 'export',
@@ -562,20 +837,27 @@ async function runConversion(params, emitProgress, internalOverrides = null) {
                         status: `${label}: Exporting Ink project...`
                     });
 
-                    const projectDir = path.join(destinationDir, item.outputName);
+                    const projectDir = assertInsideDir(
+                        destinationDir,
+                        path.join(destinationDir, item.outputName),
+                        'output project'
+                    );
                     const finalInkPath = exportPortableInkProject(generatedInkPath, projectDir, {
                         outputName: item.outputName
                     });
 
                     emit({ log: `✔ Exported Ink project to ${projectDir}` });
-                    results.push({
+                    itemResult = {
                         id: item.id,
                         title: item.title,
                         mode: 'ink',
                         outputPath: finalInkPath,
                         projectDir
-                    });
+                    };
                 }
+
+                results.push(itemResult);
+                recordItemBuild(recipe.id, item, itemResult, historyPathOverride);
             } finally {
                 // Clean up each book's temporary files immediately after export
                 try { fs.rmSync(itemTempDir, { recursive: true, force: true }); } catch (_) {}
@@ -609,10 +891,42 @@ function registerConverterIpc() {
         return getCatalog();
     });
 
-    ipcMain.handle('converter:select-folder', async () => {
+    ipcMain.handle('converter:get-known-repos', async () => {
+        return {
+            repos: getKnownRepos(),
+            history: readConverterHistory()
+        };
+    });
+
+    ipcMain.handle('converter:load-manifest', async (event, sourceInput) => {
+        try {
+            return await loadManifest(sourceInput);
+        } catch (err) {
+            return {
+                ok: false,
+                error: err.message || String(err)
+            };
+        }
+    });
+
+    ipcMain.handle('converter:check-updates', async () => {
+        try {
+            return await checkKnownRepoUpdates();
+        } catch (_) {
+            return {};
+        }
+    });
+
+    ipcMain.handle('converter:select-folder', async (event, options = {}) => {
+        const title = (options && typeof options.title === 'string' && options.title.trim())
+            ? options.title.trim()
+            : 'Select Destination Folder';
+        const properties = options && options.existingOnly
+            ? ['openDirectory']
+            : ['openDirectory', 'createDirectory'];
         const res = await dialog.showOpenDialog({
-            title: 'Select Destination Folder',
-            properties: ['openDirectory', 'createDirectory']
+            title,
+            properties
         });
         if (res.canceled || !res.filePaths || res.filePaths.length === 0) {
             return null;
@@ -624,6 +938,8 @@ function registerConverterIpc() {
         try {
             const safeParams = {
                 recipeId: params?.recipeId,
+                manifest: params?.manifest || null,
+                source: params?.source || null,
                 recipeOverride: params?.recipeOverride || null,
                 itemIds: params?.itemIds,
                 exportMode: params?.exportMode,
@@ -662,6 +978,11 @@ function registerConverterIpc() {
 
 module.exports = {
     registerConverterIpc,
+    loadManifest,
+    checkKnownRepoUpdates,
+    readConverterHistory,
+    recordItemBuild,
+    computeItemStatuses,
     runConversion,
     extractZipBuffer,
     exportPortableInkProject,

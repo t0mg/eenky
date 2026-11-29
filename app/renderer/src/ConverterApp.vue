@@ -27,41 +27,145 @@
 
     <!-- Main content area -->
     <main class="flasher-main">
-      <!-- STEP 0 (Advanced): Catalog Config -->
+      <!-- STEP 1: Source -->
+      <div class="step-panel" :class="{ active: currentStepKey === 'source' }" role="region" aria-labelledby="step-source-heading">
+        <span class="step-heading" id="step-source-heading">Select Conversion Project</span>
+
+        <div v-if="knownRepos.length > 0" class="source-section">
+          <div class="selection-grid one-col" role="radiogroup" aria-label="Known converter repositories">
+            <button
+              v-for="repo in knownRepos"
+              :key="repo.id"
+              type="button"
+              class="select-card repo-select-card"
+              :class="{ selected: sourceMode === 'known' && selectedKnownRepoId === repo.id }"
+              role="radio"
+              :aria-checked="sourceMode === 'known' && selectedKnownRepoId === repo.id"
+              :data-repo-id="repo.id"
+              @click="selectKnownRepo(repo.id)"
+            >
+              <div class="repo-card-header">
+                <span class="card-title">{{ repo.name }}</span>
+                <span
+                  v-if="repoUpdates[repo.id]?.hasUpdates"
+                  class="status-badge status-update"
+                >
+                  Update available
+                </span>
+              </div>
+              <span v-if="repo.description" class="card-desc">{{ repo.description }}</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="source-section">
+          <div
+            class="source-input-box"
+            :class="{ selected: sourceMode === 'github' }"
+            @click="activateGitHubMode"
+          >
+            <div class="repo-card-header">
+              <label class="source-section-label" for="github-repo-input">Custom Repository</label>
+            </div>
+            <input
+              id="github-repo-input"
+              v-model="githubRepoInput"
+              type="text"
+              class="dest-input"
+              placeholder="owner/repo or https://github.com/owner/repo"
+              autocomplete="off"
+              spellcheck="false"
+              @focus="activateGitHubMode"
+              @input="onGitHubInput"
+              @keydown.enter.prevent="loadSourceAndNext"
+            />
+          </div>
+        </div>
+
+        <div v-if="advancedMode" class="source-section">
+          <div
+            class="source-input-box"
+            :class="{ selected: sourceMode === 'local' }"
+          >
+            <div class="version-row">
+              <div class="repo-card-header">
+                <label class="source-section-label" for="local-folder-input">Local Project</label>
+              </div>
+              <input
+                id="local-folder-input"
+                type="text"
+                class="dest-input"
+                :value="localFolderPath"
+                readonly
+                placeholder="Choose folder containing eenk-converter.json…"
+                @click="pickLocalSourceFolder"
+              />
+              <button type="button" class="btn btn-secondary" data-action="browse-local" @click="pickLocalSourceFolder">
+                <span class="material-symbols-outlined">folder_open</span>
+                Browse…
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <p v-if="sourceError" class="config-error" role="alert">{{ sourceError }}</p>
+
+        <div class="nav-btns">
+          <button
+            type="button"
+            class="btn btn-primary"
+            :disabled="isLoadingManifest || !canLoadSource"
+            @click="loadSourceAndNext"
+          >
+            {{ isLoadingManifest ? 'Loading…' : 'Next →' }}
+          </button>
+        </div>
+      </div>
+
+      <!-- STEP 1.5 (Advanced): Manifest Config -->
       <div class="step-panel" :class="{ active: currentStepKey === 'config' }" role="region" aria-labelledby="step-config-heading">
-        <span class="step-heading" id="step-config-heading">Catalog Config</span>
+        <span class="step-heading" id="step-config-heading">
+          <span>Manifest Config</span>
+          <span v-if="sourceSummaryLabel" class="heading-meta">{{ sourceSummaryLabel }}</span>
+        </span>
 
         <textarea
           v-model="configText"
           class="config-editor"
           spellcheck="false"
-          aria-label="Catalog configuration JSON"
+          aria-label="Manifest configuration JSON"
         ></textarea>
 
         <p v-if="configError" class="config-error" role="alert">{{ configError }}</p>
 
         <div class="nav-btns">
-          <button type="button" class="btn btn-ghost" @click="resetConfig">Reset</button>
+          <div class="nav-btns-left">
+            <button type="button" class="btn btn-ghost" @click="currentStepKey = 'source'">← Back</button>
+            <button type="button" class="btn btn-ghost" @click="resetConfig">Reset</button>
+          </div>
           <button type="button" class="btn btn-primary" :disabled="Boolean(configError)" @click="applyConfigAndNext">
             Next →
           </button>
         </div>
       </div>
 
-      <!-- STEP 1: License -->
+      <!-- STEP 2 (Optional): License -->
       <div class="step-panel" :class="{ active: currentStepKey === 'license' }" role="region" aria-labelledby="step1-heading">
-        <span class="step-heading" id="step1-heading">{{ selectedRecipe?.licenseNotice?.title || 'License' }}</span>
+        <span class="step-heading" id="step1-heading">{{ activeRecipe?.licenseNotice?.title || 'License' }}</span>
 
         <div class="critical-warning" role="alert">
           <div class="warning-title">
             <span class="material-symbols-outlined warning-icon">warning</span>
-            Personal Use Only
+            License Notice
           </div>
-          <p>
-            {{ selectedRecipe?.licenseNotice?.summary || 'Source files are downloaded and converted locally for personal use only.' }}
-            <template v-if="selectedRecipe?.licenseNotice?.url">
-              <a href="#" @click.prevent="openExternal(selectedRecipe.licenseNotice.url)">Full license</a>.
+          <p v-if="activeRecipe?.licenseNotice?.summary">
+            {{ activeRecipe.licenseNotice.summary }}
+            <template v-if="activeRecipe?.licenseNotice?.url">
+              <a href="#" @click.prevent="openExternal(activeRecipe.licenseNotice.url)">Full license</a>.
             </template>
+          </p>
+          <p v-else-if="activeRecipe?.licenseNotice?.url">
+            <a href="#" @click.prevent="openExternal(activeRecipe.licenseNotice.url)">Read full license</a>.
           </p>
           <p>
             <em>Temporary downloads are deleted automatically when done.</em>
@@ -74,43 +178,74 @@
         </div>
 
         <div class="nav-btns">
-          <button v-if="advancedMode" type="button" class="btn btn-ghost" @click="currentStepKey = 'config'">← Back</button>
-          <button type="button" class="btn btn-primary" :disabled="!licenseAccepted || !selectedRecipe" @click="currentStepKey = 'books'">
+          <button type="button" class="btn btn-ghost" @click="goBackFromLicense">← Back</button>
+          <button type="button" class="btn btn-primary" :disabled="!licenseAccepted || !activeRecipe" @click="currentStepKey = 'books'">
             Next →
           </button>
         </div>
       </div>
 
-      <!-- STEP 2: Books -->
+      <!-- STEP 3: Books -->
       <div class="step-panel" :class="{ active: currentStepKey === 'books' }" role="region" aria-labelledby="step2-heading">
-        <span class="step-heading" id="step2-heading">Select Books</span>
+        <span class="step-heading" id="step2-heading">
+          <span>Select Books</span>
+          <span v-if="activeRecipe?.name" class="heading-meta">{{ activeRecipe.name }}</span>
+        </span>
+
+        <div v-if="activeRecipe?.notes" class="converter-notes" role="note">
+          <span class="material-symbols-outlined notes-icon">info</span>
+          <div class="notes-text">{{ activeRecipe.notes }}</div>
+        </div>
 
         <div class="selection-grid one-col" role="group" aria-label="Select books">
           <button
-            v-for="item in (selectedRecipe?.items || [])"
+            v-for="item in (activeRecipe?.items || [])"
             :key="item.id"
             type="button"
             class="select-card book-select-card"
             :class="{ selected: selectedItemIds.includes(item.id) }"
             :aria-pressed="selectedItemIds.includes(item.id)"
+            :data-item-id="item.id"
             @click="toggleBook(item.id)"
           >
             <span class="material-symbols-outlined book-check-icon">
               {{ selectedItemIds.includes(item.id) ? 'check_box' : 'check_box_outline_blank' }}
             </span>
-            <span class="card-title">{{ item.title }}</span>
+            <div class="book-card-body">
+              <div class="book-card-header">
+                <span class="card-title">{{ item.title }}</span>
+                <div class="book-badges">
+                  <span
+                    v-if="itemStatuses[item.id]?.updateAvailable"
+                    class="status-badge status-update"
+                  >
+                    Update available
+                  </span>
+                  <span
+                    v-else-if="itemStatuses[item.id]?.built"
+                    class="status-badge status-built"
+                  >
+                    Built
+                  </span>
+                  <span v-if="item.lastUpdateTime" class="book-date">
+                    {{ formatUpdateDate(item.lastUpdateTime) }}
+                  </span>
+                </div>
+              </div>
+              <span v-if="item.notes" class="book-notes">{{ item.notes }}</span>
+            </div>
           </button>
         </div>
 
         <div class="nav-btns">
-          <button type="button" class="btn btn-ghost" @click="currentStepKey = 'license'">← Back</button>
+          <button type="button" class="btn btn-ghost" @click="goBackFromBooks">← Back</button>
           <button type="button" class="btn btn-primary" :disabled="selectedItemIds.length === 0" @click="currentStepKey = 'output'">
             Next →
           </button>
         </div>
       </div>
 
-      <!-- STEP 3: Output -->
+      <!-- STEP 4: Output -->
       <div class="step-panel" :class="{ active: currentStepKey === 'output' }" role="region" aria-labelledby="step3-heading">
         <span class="step-heading" id="step3-heading">Output</span>
 
@@ -177,7 +312,7 @@
         </div>
       </div>
 
-      <!-- STEP 4: Convert -->
+      <!-- STEP 5: Convert -->
       <div class="step-panel" :class="{ active: currentStepKey === 'convert' }" role="region" aria-labelledby="step4-heading">
         <span class="step-heading" id="step4-heading">Convert</span>
 
@@ -261,18 +396,32 @@
 <script setup>
 import { ref, computed, onMounted, onUnmounted, nextTick } from 'vue';
 
-const defaultCatalog = ref([]);
-const customRecipe = ref(null);
+// Step 1: Source selection state
+const knownRepos = ref([]);
+const repoUpdates = ref({});
+const sourceMode = ref('known'); // 'known' | 'github' | 'local'
+const selectedKnownRepoId = ref('');
+const githubRepoInput = ref('');
+const localFolderPath = ref('');
+const isLoadingManifest = ref(false);
+const sourceError = ref('');
+
+// Loaded / customized manifest state
+const loadedManifest = ref(null);
+const loadedSource = ref(null);
+const itemStatuses = ref({});
+const customManifest = ref(null);
 const advancedMode = ref(false);
 const configText = ref('');
 
+// Wizard state
 const selectedItemIds = ref([]);
 const licenseAccepted = ref(false);
-
-const currentStepKey = ref('license'); // 'config' | 'license' | 'books' | 'output' | 'convert'
+const currentStepKey = ref('source'); // 'source' | 'config' | 'license' | 'books' | 'output' | 'convert'
 const exportMode = ref('eenk'); // 'eenk' | 'ink'
 const destinationDir = ref('');
 
+// Conversion progress state
 const isBuilding = ref(false);
 const buildStatus = ref('');
 const buildPercent = ref(0);
@@ -286,14 +435,29 @@ const buildResults = ref([]);
 
 let unsubscribeProgress = null;
 
+function hasLicenseNotice(recipe) {
+  const notice = recipe && recipe.licenseNotice;
+  if (!notice || typeof notice !== 'object') return false;
+  return Boolean((notice.summary && String(notice.summary).trim()) || (notice.title && String(notice.title).trim()));
+}
+
+const activeRecipe = computed(() => customManifest.value || loadedManifest.value);
+const activeHasLicense = computed(() => hasLicenseNotice(activeRecipe.value));
+
 const visibleSteps = computed(() => {
-  const base = [
-    { key: 'license', label: 'License' },
+  const steps = [{ key: 'source', label: 'Source' }];
+  if (advancedMode.value) {
+    steps.push({ key: 'config', label: 'Config' });
+  }
+  if (!activeRecipe.value || activeHasLicense.value) {
+    steps.push({ key: 'license', label: 'License' });
+  }
+  steps.push(
     { key: 'books', label: 'Books' },
     { key: 'output', label: 'Output' },
     { key: 'convert', label: 'Convert' }
-  ];
-  return advancedMode.value ? [{ key: 'config', label: 'Config' }, ...base] : base;
+  );
+  return steps;
 });
 
 const currentStepIndex = computed(() =>
@@ -305,26 +469,81 @@ function isStepDone(idx, key) {
   return idx < currentStepIndex.value;
 }
 
-const defaultRecipe = computed(() => defaultCatalog.value[0] || null);
-const selectedRecipe = computed(() => customRecipe.value || defaultRecipe.value);
+const canLoadSource = computed(() => {
+  if (sourceMode.value === 'known') {
+    return Boolean(selectedKnownRepoId.value);
+  }
+  if (sourceMode.value === 'github') {
+    return Boolean(githubRepoInput.value.trim());
+  }
+  if (sourceMode.value === 'local') {
+    return Boolean(localFolderPath.value.trim());
+  }
+  return false;
+});
+
+const sourceSummaryLabel = computed(() => {
+  const src = activeRecipe.value?.source || loadedSource.value;
+  if (!src) return '';
+  if (src.type === 'github') {
+    return src.ref ? `${src.repo} @ ${src.ref}` : src.repo;
+  }
+  if (src.type === 'local') {
+    return src.path;
+  }
+  return '';
+});
+
+function normalizeNotesClient(notes) {
+  if (notes === undefined || notes === null) return '';
+  if (typeof notes === 'string') return notes.trim();
+  if (Array.isArray(notes)) {
+    return notes.filter(l => typeof l === 'string' && l.trim()).map(l => l.trim()).join('\n');
+  }
+  return null;
+}
 
 const parsedConfig = computed(() => {
   if (!configText.value.trim()) {
-    return { recipe: null, error: 'Config JSON cannot be empty.' };
+    return { recipe: null, error: 'Manifest JSON cannot be empty.' };
   }
   try {
     const parsed = JSON.parse(configText.value);
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-      return { recipe: null, error: 'Config must be a JSON object.' };
+      return { recipe: null, error: 'Manifest must be a JSON object.' };
     }
-    if (!parsed.source || !['github', 'local'].includes(parsed.source.type)) {
-      return { recipe: null, error: '"source.type" must be "github" or "local".' };
+    if (parsed.schemaVersion !== undefined && parsed.schemaVersion !== 1) {
+      return { recipe: null, error: '"schemaVersion" must be 1.' };
     }
-    if (parsed.source.type === 'github' && !parsed.source.repo) {
-      return { recipe: null, error: '"source.repo" is required for github source.' };
+    if (!parsed.id || typeof parsed.id !== 'string' || !parsed.id.trim()) {
+      return { recipe: null, error: '"id" is required.' };
     }
-    if (parsed.source.type === 'local' && !parsed.source.path) {
-      return { recipe: null, error: '"source.path" is required for local source.' };
+    if (!parsed.name || typeof parsed.name !== 'string' || !parsed.name.trim()) {
+      return { recipe: null, error: '"name" is required.' };
+    }
+    if (parsed.source !== undefined && parsed.source !== null) {
+      if (!['github', 'local'].includes(parsed.source.type)) {
+        return { recipe: null, error: '"source.type" must be "github" or "local".' };
+      }
+      if (parsed.source.type === 'github' && !parsed.source.repo) {
+        return { recipe: null, error: '"source.repo" is required for github source.' };
+      }
+      if (parsed.source.type === 'local' && !parsed.source.path) {
+        return { recipe: null, error: '"source.path" is required for local source.' };
+      }
+    } else if (!loadedSource.value) {
+      return { recipe: null, error: 'Missing "source" (load from Step 1 or add a "source" object).' };
+    }
+    if (parsed.licenseNotice !== undefined && parsed.licenseNotice !== null) {
+      if (typeof parsed.licenseNotice !== 'object' || Array.isArray(parsed.licenseNotice)) {
+        return { recipe: null, error: '"licenseNotice" must be an object when provided.' };
+      }
+      if (!parsed.licenseNotice.summary && !parsed.licenseNotice.title) {
+        return { recipe: null, error: '"licenseNotice" requires at least "summary" or "title".' };
+      }
+    }
+    if (normalizeNotesClient(parsed.notes) === null) {
+      return { recipe: null, error: '"notes" must be a string or an array of strings.' };
     }
     if (!parsed.runtime || !parsed.runtime.entrypoint) {
       return { recipe: null, error: '"runtime.entrypoint" is required.' };
@@ -336,8 +555,19 @@ const parsedConfig = computed(() => {
       if (!item || !item.id || !item.title || !item.outputInk || !item.outputName) {
         return { recipe: null, error: 'Each item requires "id", "title", "outputInk", and "outputName".' };
       }
+      if (normalizeNotesClient(item.notes) === null) {
+        return { recipe: null, error: `Item "${item.id}": "notes" must be a string or array of strings.` };
+      }
     }
-    return { recipe: parsed, error: '' };
+    const normalized = {
+      ...parsed,
+      ...(normalizeNotesClient(parsed.notes) ? { notes: normalizeNotesClient(parsed.notes) } : {}),
+      items: parsed.items.map(item => ({
+        ...item,
+        ...(normalizeNotesClient(item.notes) ? { notes: normalizeNotesClient(item.notes) } : {})
+      }))
+    };
+    return { recipe: normalized, error: '' };
   } catch (err) {
     return { recipe: null, error: `Invalid JSON: ${err.message}` };
   }
@@ -345,15 +575,113 @@ const parsedConfig = computed(() => {
 
 const configError = computed(() => parsedConfig.value.error);
 
+function formatUpdateDate(raw) {
+  if (!raw || typeof raw !== 'string') return '';
+  const trimmed = raw.trim();
+  const isoDateMatch = trimmed.match(/^(\d{4}-\d{2}-\d{2})/);
+  return isoDateMatch ? isoDateMatch[1] : trimmed;
+}
+
+function selectDefaultItems(recipe, statuses = {}) {
+  const items = recipe?.items || [];
+  if (items.length === 0) {
+    selectedItemIds.value = [];
+    return;
+  }
+  const updatedIds = items.filter(i => statuses[i.id]?.updateAvailable).map(i => i.id);
+  if (updatedIds.length > 0) {
+    selectedItemIds.value = updatedIds;
+  } else {
+    selectedItemIds.value = [items[0].id];
+  }
+}
+
 function syncSelectedItems(recipe) {
   const validIds = new Set((recipe?.items || []).map(i => i.id));
   const kept = selectedItemIds.value.filter(id => validIds.has(id));
   if (kept.length > 0) {
     selectedItemIds.value = kept;
-  } else if (recipe?.items?.length > 0) {
-    selectedItemIds.value = [recipe.items[0].id];
   } else {
-    selectedItemIds.value = [];
+    selectDefaultItems(recipe, itemStatuses.value);
+  }
+}
+
+function selectKnownRepo(repoId) {
+  sourceMode.value = 'known';
+  selectedKnownRepoId.value = repoId;
+  sourceError.value = '';
+}
+
+function activateGitHubMode() {
+  sourceMode.value = 'github';
+  sourceError.value = '';
+}
+
+function onGitHubInput() {
+  sourceMode.value = 'github';
+  sourceError.value = '';
+}
+
+async function pickLocalSourceFolder() {
+  if (!window.api?.converter?.selectFolder) return;
+  const folder = await window.api.converter.selectFolder({
+    title: 'Select Local Converter Folder',
+    existingOnly: true
+  });
+  if (folder) {
+    localFolderPath.value = folder;
+    sourceMode.value = 'local';
+    sourceError.value = '';
+  }
+}
+
+function buildSourceInput() {
+  if (sourceMode.value === 'known') {
+    return { type: 'known', id: selectedKnownRepoId.value };
+  }
+  if (sourceMode.value === 'github') {
+    return { type: 'github', input: githubRepoInput.value.trim() };
+  }
+  if (sourceMode.value === 'local') {
+    return { type: 'local', path: localFolderPath.value.trim() };
+  }
+  return null;
+}
+
+async function loadSourceAndNext() {
+  if (isLoadingManifest.value || !canLoadSource.value) return;
+  const sourceInput = buildSourceInput();
+  if (!sourceInput || !window.api?.converter?.loadManifest) return;
+
+  isLoadingManifest.value = true;
+  sourceError.value = '';
+
+  try {
+    const res = await window.api.converter.loadManifest(sourceInput);
+    if (!res || !res.ok || !res.manifest) {
+      sourceError.value = res?.error || 'Failed to load converter manifest.';
+      return;
+    }
+
+    loadedManifest.value = res.manifest;
+    loadedSource.value = res.source || null;
+    itemStatuses.value = res.itemStatuses || {};
+    customManifest.value = null;
+    licenseAccepted.value = false;
+    configText.value = JSON.stringify(res.manifest, null, 2);
+    selectDefaultItems(res.manifest, itemStatuses.value);
+
+    if (advancedMode.value) {
+      currentStepKey.value = 'config';
+    } else if (hasLicenseNotice(res.manifest)) {
+      currentStepKey.value = 'license';
+    } else {
+      currentStepKey.value = 'books';
+    }
+  } catch (err) {
+    sourceError.value = err?.message || String(err);
+  } finally {
+    isLoadingManifest.value = false;
   }
 }
 
@@ -361,35 +689,65 @@ function toggleAdvancedMode(enabled) {
   if (isBuilding.value) return;
   advancedMode.value = enabled;
   if (enabled) {
-    if (!configText.value && selectedRecipe.value) {
-      configText.value = JSON.stringify(selectedRecipe.value, null, 2);
+    if (loadedManifest.value) {
+      if (!configText.value) {
+        configText.value = JSON.stringify(activeRecipe.value, null, 2);
+      }
+      if (currentStepKey.value !== 'source') {
+        currentStepKey.value = 'config';
+      }
     }
-    currentStepKey.value = 'config';
   } else {
-    customRecipe.value = null;
-    if (defaultRecipe.value) {
-      configText.value = JSON.stringify(defaultRecipe.value, null, 2);
-      syncSelectedItems(defaultRecipe.value);
+    customManifest.value = null;
+    if (sourceMode.value === 'local') {
+      sourceMode.value = knownRepos.value.length > 0 ? 'known' : 'github';
+    }
+    if (loadedManifest.value) {
+      configText.value = JSON.stringify(loadedManifest.value, null, 2);
+      syncSelectedItems(loadedManifest.value);
     }
     if (currentStepKey.value === 'config') {
-      currentStepKey.value = 'license';
+      if (loadedManifest.value) {
+        currentStepKey.value = hasLicenseNotice(loadedManifest.value) ? 'license' : 'books';
+      } else {
+        currentStepKey.value = 'source';
+      }
     }
   }
 }
 
 function resetConfig() {
-  if (defaultRecipe.value) {
-    configText.value = JSON.stringify(defaultRecipe.value, null, 2);
-    customRecipe.value = null;
-    syncSelectedItems(defaultRecipe.value);
+  if (loadedManifest.value) {
+    configText.value = JSON.stringify(loadedManifest.value, null, 2);
+    customManifest.value = null;
+    syncSelectedItems(loadedManifest.value);
   }
 }
 
 function applyConfigAndNext() {
   if (parsedConfig.value.error || !parsedConfig.value.recipe) return;
-  customRecipe.value = parsedConfig.value.recipe;
-  syncSelectedItems(customRecipe.value);
-  currentStepKey.value = 'license';
+  const prevLicense = JSON.stringify(activeRecipe.value?.licenseNotice || null);
+  const nextLicense = JSON.stringify(parsedConfig.value.recipe.licenseNotice || null);
+  customManifest.value = parsedConfig.value.recipe;
+  if (prevLicense !== nextLicense) {
+    licenseAccepted.value = false;
+  }
+  syncSelectedItems(customManifest.value);
+  currentStepKey.value = hasLicenseNotice(customManifest.value) ? 'license' : 'books';
+}
+
+function goBackFromLicense() {
+  currentStepKey.value = advancedMode.value ? 'config' : 'source';
+}
+
+function goBackFromBooks() {
+  if (activeHasLicense.value) {
+    currentStepKey.value = 'license';
+  } else if (advancedMode.value) {
+    currentStepKey.value = 'config';
+  } else {
+    currentStepKey.value = 'source';
+  }
 }
 
 function applyTheme(nextTheme) {
@@ -412,12 +770,26 @@ onMounted(async () => {
     applyTheme(e.matches ? 'dark' : 'light');
   });
 
-  if (window.api?.converter?.getCatalog) {
-    defaultCatalog.value = await window.api.converter.getCatalog();
-    if (defaultRecipe.value) {
-      configText.value = JSON.stringify(defaultRecipe.value, null, 2);
-      syncSelectedItems(defaultRecipe.value);
+  if (window.api?.converter?.getKnownRepos) {
+    const res = await window.api.converter.getKnownRepos();
+    const repos = Array.isArray(res) ? res : (res?.repos || []);
+    knownRepos.value = repos;
+    if (repos.length > 0) {
+      selectedKnownRepoId.value = repos[0].id;
+      sourceMode.value = 'known';
+    } else {
+      sourceMode.value = 'github';
     }
+  }
+
+  if (window.api?.converter?.checkUpdates) {
+    window.api.converter.checkUpdates()
+      .then((updates) => {
+        if (updates && typeof updates === 'object') {
+          repoUpdates.value = updates;
+        }
+      })
+      .catch(() => {});
   }
 
   if (window.api?.converter?.onProgress) {
@@ -452,14 +824,16 @@ function toggleBook(id) {
 
 async function pickFolder() {
   if (!window.api?.converter?.selectFolder) return;
-  const folder = await window.api.converter.selectFolder();
+  const folder = await window.api.converter.selectFolder({
+    title: 'Select Destination Folder'
+  });
   if (folder) {
     destinationDir.value = folder;
   }
 }
 
 async function startBuild() {
-  if (!selectedRecipe.value || !destinationDir.value) return;
+  if (!activeRecipe.value || !destinationDir.value) return;
   currentStepKey.value = 'convert';
   isBuilding.value = true;
   buildError.value = '';
@@ -470,18 +844,21 @@ async function startBuild() {
   buildResults.value = [];
   showSuccessModal.value = false;
 
-  const orderedIds = selectedRecipe.value.items
+  const orderedIds = activeRecipe.value.items
     .map(i => i.id)
     .filter(id => selectedItemIds.value.includes(id));
 
+  const resolvedSource = activeRecipe.value.source || loadedSource.value || null;
   const payload = {
-    recipeId: selectedRecipe.value.id,
+    recipeId: activeRecipe.value.id,
+    manifest: JSON.parse(JSON.stringify(activeRecipe.value)),
+    source: resolvedSource ? JSON.parse(JSON.stringify(resolvedSource)) : null,
     itemIds: orderedIds,
     exportMode: exportMode.value,
     destinationDir: destinationDir.value
   };
-  if (advancedMode.value && customRecipe.value) {
-    payload.recipeOverride = JSON.parse(JSON.stringify(customRecipe.value));
+  if (advancedMode.value && customManifest.value) {
+    payload.recipeOverride = JSON.parse(JSON.stringify(customManifest.value));
   }
 
   const res = await window.api.converter.run(payload);
@@ -492,6 +869,16 @@ async function startBuild() {
     buildPercent.value = 100;
     buildStatus.value = 'Done';
     buildResults.value = res.results || [];
+    for (const r of buildResults.value) {
+      itemStatuses.value = {
+        ...itemStatuses.value,
+        [r.id]: {
+          built: true,
+          updateAvailable: false,
+          builtAt: new Date().toISOString()
+        }
+      };
+    }
     showSuccessModal.value = true;
   } else {
     buildCancelled.value = Boolean(res?.cancelled);
@@ -546,10 +933,114 @@ async function closeWindow() {
 </script>
 
 <style scoped>
+.flasher-shell {
+  flex: 1;
+  min-height: 0;
+  height: 100%;
+}
+
+.flasher-sidebar,
+.flasher-main {
+  min-height: 0;
+}
+
 /* Keep log readable in both light and dark themes */
 .flash-log {
   background: #111111;
   color: #E4E4E4;
+}
+
+.heading-meta {
+  font-size: 0.72rem;
+  font-weight: 600;
+  opacity: 0.78;
+  text-transform: none;
+  letter-spacing: 0;
+  align-self: center;
+  max-width: 55%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.source-section {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.source-section-label {
+  font-family: var(--font-heading);
+  font-size: 0.76rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  opacity: 0.75;
+}
+
+.repo-select-card {
+  text-align: left;
+  gap: 0.35rem;
+}
+
+.repo-card-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  width: 100%;
+}
+
+.source-input-box {
+  border: var(--border);
+  background: var(--color-bg);
+  padding: 0.85rem 1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  transition: border-color 0.1s, box-shadow 0.1s;
+}
+
+.source-input-box.selected {
+  border-color: var(--color-accent);
+  box-shadow: var(--shadow-hard-accent, 4px 4px 0 var(--color-accent));
+  background: var(--color-accent-light);
+}
+
+.source-hint {
+  font-size: 0.76rem;
+  opacity: 0.78;
+  line-height: 1.4;
+}
+
+.source-hint code {
+  font-family: 'Courier New', Courier, monospace;
+  font-size: 0.74rem;
+}
+
+.converter-notes {
+  border: var(--border);
+  background: var(--color-bg);
+  box-shadow: var(--shadow-hard-sm);
+  padding: 0.85rem 1rem;
+  display: flex;
+  align-items: flex-start;
+  gap: 0.65rem;
+}
+
+.notes-icon {
+  font-size: 1.15rem;
+  color: var(--color-accent);
+  flex-shrink: 0;
+  margin-top: 0.05rem;
+}
+
+.notes-text {
+  font-size: 0.84rem;
+  line-height: 1.5;
+  white-space: pre-line;
+  user-select: text;
+  -webkit-user-select: text;
 }
 
 .advanced-toggle {
@@ -582,7 +1073,7 @@ async function closeWindow() {
 
 .config-editor {
   width: 100%;
-  height: 320px;
+  height: 300px;
   padding: 0.75rem;
   border: var(--border);
   background: #111111;
@@ -603,9 +1094,14 @@ async function closeWindow() {
   font-weight: 600;
 }
 
+.nav-btns-left {
+  display: flex;
+  gap: 0.5rem;
+}
+
 .book-select-card {
   flex-direction: row;
-  align-items: center;
+  align-items: flex-start;
   gap: 0.75rem;
   text-align: left;
 }
@@ -614,6 +1110,65 @@ async function closeWindow() {
   font-size: 1.25rem;
   color: var(--color-accent);
   flex-shrink: 0;
+  margin-top: 0.05rem;
+}
+
+.book-card-body {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  flex: 1;
+  min-width: 0;
+}
+
+.book-card-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+  flex-wrap: wrap;
+}
+
+.book-badges {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  flex-shrink: 0;
+}
+
+.status-badge {
+  font-family: var(--font-heading);
+  font-size: 0.66rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  padding: 0.15rem 0.45rem;
+  border: 1px solid currentColor;
+}
+
+.status-update {
+  background: var(--color-accent);
+  color: #FFF;
+  border-color: var(--color-accent);
+}
+
+.status-built {
+  background: var(--color-bg);
+  color: var(--color-fg);
+  opacity: 0.75;
+}
+
+.book-date {
+  font-family: 'Courier New', Courier, monospace;
+  font-size: 0.72rem;
+  opacity: 0.68;
+}
+
+.book-notes {
+  font-size: 0.8rem;
+  line-height: 1.45;
+  opacity: 0.85;
+  white-space: pre-line;
 }
 
 .dest-input {
@@ -626,6 +1181,8 @@ async function closeWindow() {
   flex: 1;
   min-width: 180px;
   box-shadow: var(--shadow-hard-sm);
+  user-select: text;
+  -webkit-user-select: text;
 }
 
 .success-overlay {

@@ -106,7 +106,10 @@ contextBridge.exposeInMainWorld('api', {
     // Story Converter IPCs
     converter: {
         getCatalog: () => ipcRenderer.invoke('converter:get-catalog'),
-        selectFolder: () => ipcRenderer.invoke('converter:select-folder'),
+        getKnownRepos: () => ipcRenderer.invoke('converter:get-known-repos'),
+        loadManifest: (sourceInput) => ipcRenderer.invoke('converter:load-manifest', sourceInput),
+        checkUpdates: () => ipcRenderer.invoke('converter:check-updates'),
+        selectFolder: (options) => ipcRenderer.invoke('converter:select-folder', options),
         run: (params) => ipcRenderer.invoke('converter:run', params),
         cancel: () => ipcRenderer.invoke('converter:cancel'),
         revealPath: (targetPath) => ipcRenderer.invoke('converter:reveal-path', targetPath),

@@ -19,13 +19,13 @@
         <div class="actions">
           <button @click="createNewProject" class="primary-btn">New Project</button>
           <button @click="openProject" class="secondary-btn">Open Project...</button>
-          <button @click="openDeviceManager" class="secondary-btn">
-            <span class="material-symbols-outlined">usb</span>
-            Device Manager
-          </button>
           <button @click="openStoryConverter" class="secondary-btn">
             <span class="material-symbols-outlined">auto_stories</span>
             Story Converter
+          </button>
+          <button @click="openDeviceManager" class="secondary-btn">
+            <span class="material-symbols-outlined">usb</span>
+            Device Manager
           </button>
         </div>
       </div>
@@ -235,10 +235,16 @@ watch([() => projectStore.mainInkFile, () => projectStore.hasUnsavedChanges], ()
 }
 
 .actions {
-  display: flex;
   gap: 12px;
   justify-content: center;
   margin-top: 24px;
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  grid-gap: 1.5em;
+}
+
+.actions button {
+  justify-content: center;
 }
 
 .resizer {
