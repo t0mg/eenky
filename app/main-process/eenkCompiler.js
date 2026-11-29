@@ -81,7 +81,7 @@ function runProcess(exePath, args, cwd, onProgress) {
 async function compileEenk(inkFilePath, onProgress = () => {}, options = {}) {
     const inkFile = path.resolve(inkFilePath);
     const inkDir = path.dirname(inkFile);
-    const baseName = path.basename(inkFile, '.ink');
+    const baseName = options.outputBaseName || path.basename(inkFile, '.ink');
 
     if (!fs.existsSync(inkFile)) {
         throw new Error(`File not found: ${inkFile}`);
@@ -149,11 +149,19 @@ async function compileEenk(inkFilePath, onProgress = () => {}, options = {}) {
     if (coverMatch) {
         coverFile = coverMatch[1].trim();
     }
+    if (options.coverFile) {
+        coverFile = options.coverFile;
+    }
 
     const thumbMatch = headerText.match(/@thumbnail(?::|\s)\s*([^\n\r*]+)/i);
     let thumbnailFile = '';
     if (thumbMatch) {
         thumbnailFile = thumbMatch[1].trim();
+    }
+    if (options.thumbnailFile) {
+        thumbnailFile = options.thumbnailFile;
+    } else if (options.coverFile) {
+        thumbnailFile = options.coverFile;
     }
 
     const header = Buffer.alloc(128);

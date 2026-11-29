@@ -192,6 +192,12 @@ function refresh(appState = { isHome: false }) {
                     submenu: recentFilesSubmenu
                 },
                 {
+                    label: i18n._('Story Converter...'),
+                    click: () => {
+                        if (callbacks.openStoryConverter) callbacks.openStoryConverter();
+                    }
+                },
+                {
                     type: 'separator'
                 },
                 {

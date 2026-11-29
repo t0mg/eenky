@@ -20,6 +20,7 @@ export default defineConfig({
       input: {
         main: path.resolve(__dirname, 'index.html'),
         device: path.resolve(__dirname, 'device.html'),
+        converter: path.resolve(__dirname, 'converter.html'),
       },
     },
   }

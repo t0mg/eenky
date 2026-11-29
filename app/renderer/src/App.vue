@@ -23,6 +23,10 @@
             <span class="material-symbols-outlined">usb</span>
             Device Manager
           </button>
+          <button @click="openStoryConverter" class="secondary-btn">
+            <span class="material-symbols-outlined">auto_stories</span>
+            Story Converter
+          </button>
         </div>
       </div>
     </div>
@@ -112,6 +116,12 @@ const openProject = async () => {
 const openDeviceManager = () => {
   if (window.api && window.api.invoke) {
     window.api.invoke('eenk:open-device-management');
+  }
+};
+
+const openStoryConverter = () => {
+  if (window.api && window.api.invoke) {
+    window.api.invoke('eenk:open-story-converter');
   }
 };
 

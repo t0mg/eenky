@@ -85,9 +85,30 @@ if (!fs.existsSync(submoduleCheck)) {
                     fs.writeFileSync(linkFlags, pyContent);
                 }
             }
-            const { execSync } = require('child_process');
+            const { execSync, execFileSync } = require('child_process');
+            const os = require('os');
+            const resolvePio = () => {
+                if (process.env.PIO && fs.existsSync(process.env.PIO)) return process.env.PIO;
+                const checkCmd = process.platform === 'win32' ? 'where pio' : 'command -v pio';
+                try {
+                    execSync(checkCmd, { stdio: 'ignore' });
+                    return 'pio';
+                } catch (_) {}
+                const home = os.homedir();
+                const candidates = process.platform === 'win32'
+                    ? [path.join(home, '.platformio', 'penv', 'Scripts', 'pio.exe')]
+                    : [
+                        path.join(home, '.platformio', 'penv', 'bin', 'pio'),
+                        path.join(home, '.local', 'bin', 'pio'),
+                    ];
+                for (const c of candidates) {
+                    if (fs.existsSync(c)) return c;
+                }
+                return 'pio';
+            };
+            const pioBin = resolvePio();
             execSync('git submodule update --init --recursive', { cwd: eenk, stdio: 'inherit' });
-            execSync('pio run -e native -v', { cwd: eenk, stdio: 'inherit' });
+            execFileSync(pioBin, ['run', '-e', 'native', '-v'], { cwd: eenk, stdio: 'inherit' });
         } catch (e) {
             console.warn(`  ⚠  Could not pull/build eenk simulator: ${e.message}`);
         }

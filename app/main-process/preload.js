@@ -33,6 +33,7 @@ contextBridge.exposeInMainWorld('api', {
             'eenk:open-file-dialog', 'eenk:get-recent-files', 'eenk:open-project', 'eenk:new-project',
             'showSaveDialog', 'try-close', 'launch-simulator', 'eenk:compile', 'eenk:sim-launch',
             'get-template-dir', 'change-theme', 'set-view-setting', 'eenk:open-device-management',
+            'eenk:open-story-converter', 'eenk:close-story-converter',
             'eenk:get-flasher-path', 'eenk:open-external',
             'eenky:check-for-updates', 'eenky:skip-update-version'
         ];
@@ -99,6 +100,20 @@ contextBridge.exposeInMainWorld('api', {
         on: (channel, func) => {
             const valid = ['next-issue', 'compile-complete', 'play-generated-text', 'play-generated-errors', 'play-generated-tags', 'play-generated-choice', 'play-requires-input', 'inklecate-complete', 'play-exit-due-to-error', 'play-story-unexpected-error', 'play-story-stopped', 'return-location-from-source', 'play-evaluated-expression', 'play-evaluated-expression-error', 'return-stats'];
             if (valid.includes(channel)) ipcRenderer.on(channel, (event, ...args) => func(...args));
+        }
+    },
+
+    // Story Converter IPCs
+    converter: {
+        getCatalog: () => ipcRenderer.invoke('converter:get-catalog'),
+        selectFolder: () => ipcRenderer.invoke('converter:select-folder'),
+        run: (params) => ipcRenderer.invoke('converter:run', params),
+        cancel: () => ipcRenderer.invoke('converter:cancel'),
+        revealPath: (targetPath) => ipcRenderer.invoke('converter:reveal-path', targetPath),
+        onProgress: (func) => {
+            const listener = (event, payload) => func(payload);
+            ipcRenderer.on('converter:progress', listener);
+            return () => ipcRenderer.removeListener('converter:progress', listener);
         }
     },
 

@@ -11,6 +11,8 @@ const i18n = require("./i18n/i18n.js")
 const { ProjectWindow } = require("./projectWindow.js");
 const { DocumentationWindow } = require("./documentationWindow.js");
 const deviceWindow = require("./deviceWindow.js");
+const converterWindow = require("./converterWindow.js");
+const { registerConverterIpc, shutdownWorker } = require("./converterManager.js");
 const { AppMenus } = require('./appmenus.js');
 const { onForceQuit } = require('./forceQuitDetect');
 const { Inklecate } = require("./inklecate.js");
@@ -26,6 +28,7 @@ const { defaultIconPath } = require('./appIcon.js');
 
 // ── eenk extensions ───────────────────────────────────────────────────────────
 require('./eenkCompiler.js');   // registers eenk:compile IPC
+registerConverterIpc();         // registers converter:* IPCs
 const { stopSimulator } = require('./simulator.js'); // registers eenk:sim-* IPC
 const updateChecker = require('./updateChecker.js');
 
@@ -116,6 +119,7 @@ ipcMain.handle('change-theme', async (event, nextTheme) => {
     }
 
     deviceWindow.changeTheme(nextTheme);
+    converterWindow.changeTheme(nextTheme);
 });
 
 ipcMain.handle('set-view-setting', async (event, key, value) => {
@@ -216,6 +220,14 @@ ipcMain.handle('launch-simulator', async (event) => {
 
 ipcMain.handle('eenk:open-device-management', async (event) => {
     deviceWindow.open();
+});
+
+ipcMain.handle('eenk:open-story-converter', async (event) => {
+    converterWindow.open();
+});
+
+ipcMain.handle('eenk:close-story-converter', async (event) => {
+    converterWindow.close();
 });
 
 // Resolve the path to the portable eenk flasher module.
@@ -384,6 +396,9 @@ app.on('ready', function () {
         },
         openDeviceManagement: () => {
             deviceWindow.open();
+        },
+        openStoryConverter: () => {
+            converterWindow.open();
         },
         launchSimulator: () => {
             var win = ProjectWindow.focused();
@@ -566,6 +581,7 @@ app.on('ready', function () {
             DocumentationWindow.changeTheme(newTheme);
             ProjectWindow.addOrChangeViewSetting('theme', newTheme);
             deviceWindow.changeTheme(newTheme);
+            converterWindow.changeTheme(newTheme);
         },
     });
 
@@ -664,6 +680,7 @@ app.on('ready', function () {
 function finalQuit() {
     Inklecate.killSessions();
     stopSimulator();
+    shutdownWorker();
 }
 
 onForceQuit(finalQuit);

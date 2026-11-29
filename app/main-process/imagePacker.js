@@ -16,9 +16,12 @@ function fnv1a(str) {
 async function processImage(imagePath, maxW = 440, maxH = 760, cover = false) {
     const image = await Jimp.read(imagePath);
 
-    if (image.bitmap.width > maxW || image.bitmap.height > maxH) {
-        if (cover) image.cover({ w: maxW, h: maxH });
-        else image.scaleToFit({ w: maxW, h: maxH });
+    if (cover) {
+        if (image.bitmap.width !== maxW || image.bitmap.height !== maxH) {
+            image.cover({ w: maxW, h: maxH });
+        }
+    } else if (image.bitmap.width > maxW || image.bitmap.height > maxH) {
+        image.scaleToFit({ w: maxW, h: maxH });
     }
 
     // Dithering (Floyd-Steinberg)
