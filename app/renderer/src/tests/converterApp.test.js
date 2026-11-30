@@ -98,7 +98,6 @@ describe('Story Converter Wizard (ConverterApp.vue)', () => {
         ok: true,
         manifest: MOCK_MANIFEST_WITH_LICENSE,
         source: { type: 'github', repo: 'fnf/eenk-stories-lone-wolf', ref: 'main', manifestPath: 'eenk-converter.json' },
-        fromFallback: false,
         itemStatuses: {
           '01': { built: true, updateAvailable: false },
           '02': { built: true, updateAvailable: true }
@@ -204,7 +203,6 @@ describe('Story Converter Wizard (ConverterApp.vue)', () => {
       ok: true,
       manifest: MOCK_MANIFEST_NO_LICENSE,
       source: { type: 'github', repo: 'alice/public-domain-tales', ref: 'dev', manifestPath: 'eenk-converter.json' },
-      fromFallback: false,
       itemStatuses: {}
     });
 
@@ -257,7 +255,6 @@ describe('Story Converter Wizard (ConverterApp.vue)', () => {
       ok: true,
       manifest: MOCK_MANIFEST_NO_LICENSE,
       source: { type: 'github', repo: 'alice/public-domain-tales', ref: 'main', manifestPath: 'eenk-converter.json' },
-      fromFallback: false,
       itemStatuses: {}
     });
     mockConverter.run.mockResolvedValue({
@@ -302,7 +299,6 @@ describe('Story Converter Wizard (ConverterApp.vue)', () => {
       ok: true,
       manifest: MOCK_MANIFEST_WITH_LICENSE,
       source: { type: 'local', path: '/tmp/lw-dev', manifestPath: 'eenk-converter.json' },
-      fromFallback: false,
       itemStatuses: {}
     });
     mockConverter.run.mockResolvedValue({

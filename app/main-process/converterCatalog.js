@@ -4,9 +4,7 @@
  * GitHub source URL parsing, and per-item update comparison helpers.
  *
  * Converter manifests (`eenk-converter.json`) live inside each converter repository.
- * This module keeps only lightweight pointers to known/featured repositories, plus a
- * fallback manifest for the built-in Lone Wolf repo until `eenk-converter.json` is
- * merged upstream.
+ * This module keeps only lightweight pointers to known/featured repositories.
  */
 
 const DEFAULT_MANIFEST_FILENAME = 'eenk-converter.json';
@@ -27,88 +25,6 @@ const KNOWN_REPOS = [
     }
 ];
 
-/**
- * Fallback manifest used ONLY if a known repository does not yet host
- * `eenk-converter.json` on its default branch (HTTP 404).
- */
-const FALLBACK_MANIFESTS = {
-    'lone-wolf-project-aon': {
-        schemaVersion: 1,
-        id: 'lone-wolf-project-aon',
-        name: 'Lone Wolf (Project Aon)',
-        description: "Playable Ink ports of Joe Dever's Lone Wolf gamebooks from Project Aon.",
-        author: 'fnf (port) / Joe Dever (original)',
-        homepage: 'https://github.com/fnf/eenk-stories-lone-wolf',
-        notes: 'Rebuilding a book after an update produces a new Ink binary; existing in-progress saves on device will need to restart from the beginning.',
-        licenseNotice: {
-            title: 'Project Aon License (2019-12-02)',
-            summary: 'Book text and illustrations are downloaded directly from projectaon.org onto your computer and converted locally. For personal, non-commercial use only — do not redistribute compiled .eenk or .ink files.',
-            url: 'https://www.projectaon.org/en/Main/License'
-        },
-        runtime: {
-            type: 'pyodide',
-            entrypoint: 'tools/build.py',
-            args: ['--book', '{item.id}', '--skip-compile', '--skip-qa'],
-            env: {
-                LONEWOLF_MATERIALS: '{materialsDir}'
-            }
-        },
-        items: [
-            {
-                id: '01',
-                title: 'Book 1: Flight from the Dark',
-                outputInk: 'book01/build/full/book01_full.ink',
-                outputName: 'lonewolf01',
-                downloads: [
-                    {
-                        url: 'https://www.projectaon.org/en/epub/lw/01fftd.epub',
-                        dest: '01 - Flight from the Dark/01fftd.epub'
-                    },
-                    {
-                        url: 'https://www.projectaon.org/en/xhtml/lw/01fftd/01fftd.zip',
-                        dest: '01 - Flight from the Dark/01fftd.xhtml.zip',
-                        extractTo: '01 - Flight from the Dark/xhtml'
-                    }
-                ]
-            },
-            {
-                id: '02',
-                title: 'Book 2: Fire on the Water',
-                outputInk: 'book02/build/full/book02_full.ink',
-                outputName: 'lonewolf02',
-                downloads: [
-                    {
-                        url: 'https://www.projectaon.org/en/epub/lw/02fotw.epub',
-                        dest: '02 - Fire on the Water/02fotw.epub'
-                    },
-                    {
-                        url: 'https://www.projectaon.org/en/xhtml/lw/02fotw/02fotw.zip',
-                        dest: '02 - Fire on the Water/02fotw.xhtml.zip',
-                        extractTo: '02 - Fire on the Water/xhtml'
-                    }
-                ]
-            },
-            {
-                id: '03',
-                title: 'Book 3: The Caverns of Kalte',
-                outputInk: 'book03/build/full/book03_full.ink',
-                outputName: 'lonewolf03',
-                downloads: [
-                    {
-                        url: 'https://www.projectaon.org/en/epub/lw/03tcok.epub',
-                        dest: '03 - The Caverns of Kalte/03tcok.epub'
-                    },
-                    {
-                        url: 'https://www.projectaon.org/en/xhtml/lw/03tcok/03tcok.zip',
-                        dest: '03 - The Caverns of Kalte/03tcok.xhtml.zip',
-                        extractTo: '03 - The Caverns of Kalte/xhtml'
-                    }
-                ]
-            }
-        ]
-    }
-};
-
 const REPO_SLUG_RE = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
 const SAFE_REF_RE = /^[A-Za-z0-9._\/-]+$/;
 const SAFE_OUTPUT_NAME_RE = /^[A-Za-z0-9._-]+$/;
@@ -128,13 +44,6 @@ function findKnownRepo(idOrRepo) {
         (r) => r.id.toLowerCase() === needle || r.source.repo.toLowerCase() === needle
     );
     return match ? deepClone(match) : null;
-}
-
-function getFallbackManifest(idOrRepo) {
-    const known = findKnownRepo(idOrRepo);
-    if (!known) return null;
-    const fallback = FALLBACK_MANIFESTS[known.id];
-    return fallback ? deepClone(fallback) : null;
 }
 
 /**
@@ -472,33 +381,13 @@ function findItem(recipe, itemId) {
     return recipe.items.find((i) => i.id === itemId) || null;
 }
 
-// Backwards-compatible alias for legacy callers/tests
-function getCatalog() {
-    return KNOWN_REPOS.map((repo) => {
-        const fb = getFallbackManifest(repo.id);
-        return fb ? { ...fb, source: deepClone(repo.source) } : deepClone(repo);
-    });
-}
-
-function findRecipe(recipeId) {
-    const fb = getFallbackManifest(recipeId);
-    const known = findKnownRepo(recipeId);
-    if (fb && known) {
-        return { ...fb, source: deepClone(known.source) };
-    }
-    return null;
-}
-
 module.exports = {
     DEFAULT_MANIFEST_FILENAME,
     getKnownRepos,
     findKnownRepo,
-    getFallbackManifest,
     parseGitHubRepoInput,
     validateManifest,
     hasLicenseNotice,
     isUpdateAvailable,
-    findItem,
-    getCatalog,
-    findRecipe
+    findItem
 };

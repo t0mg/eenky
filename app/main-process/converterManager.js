@@ -24,12 +24,9 @@ const {
     DEFAULT_MANIFEST_FILENAME,
     getKnownRepos,
     findKnownRepo,
-    getFallbackManifest,
     parseGitHubRepoInput,
     validateManifest,
     isUpdateAvailable,
-    getCatalog,
-    findRecipe,
     findItem
 } = require('./converterCatalog');
 
@@ -383,7 +380,6 @@ async function loadManifest(sourceInput, options = {}) {
 
     let resolvedSource = null;
     let rawManifest = null;
-    let fromFallback = false;
 
     if (sourceInput.type === 'local') {
         const localDir = sourceInput.path && String(sourceInput.path).trim();
@@ -402,11 +398,10 @@ async function loadManifest(sourceInput, options = {}) {
         }
         resolvedSource = { type: 'local', path: path.resolve(localDir), manifestPath };
     } else if (sourceInput.type === 'known' || sourceInput.type === 'github') {
-        let knownEntry = null;
         let parsedGitHub = null;
 
         if (sourceInput.type === 'known') {
-            knownEntry = findKnownRepo(sourceInput.id);
+            const knownEntry = findKnownRepo(sourceInput.id);
             if (!knownEntry) {
                 throw new Error(`Unknown converter repository: ${sourceInput.id}`);
             }
@@ -427,7 +422,6 @@ async function loadManifest(sourceInput, options = {}) {
                     parsedGitHub.manifestPath = String(sourceInput.manifestPath).replace(/\\/g, '/').replace(/^\/+/, '');
                 }
             }
-            knownEntry = findKnownRepo(parsedGitHub.repo);
         }
 
         const candidateRefs = parsedGitHub.ref ? [parsedGitHub.ref] : ['main', 'master'];
@@ -449,18 +443,9 @@ async function loadManifest(sourceInput, options = {}) {
         }
 
         if (!rawManifest) {
-            // Fall back ONLY for built-in known repos on their default branch before upstream PR merges
-            const isDefaultBranch = !parsedGitHub.ref || (knownEntry && parsedGitHub.ref === knownEntry.source.ref);
-            const fallback = (knownEntry && isDefaultBranch) ? getFallbackManifest(knownEntry.id) : null;
-            if (fallback) {
-                rawManifest = fallback;
-                matchedRef = knownEntry.source.ref || 'main';
-                fromFallback = true;
-            } else {
-                throw new Error(
-                    `Could not find ${parsedGitHub.manifestPath} in ${parsedGitHub.repo} (checked: ${candidateRefs.join(', ')}).`
-                );
-            }
+            throw new Error(
+                `Could not find ${parsedGitHub.manifestPath} in ${parsedGitHub.repo} (checked: ${candidateRefs.join(', ')}).`
+            );
         }
 
         resolvedSource = {
@@ -481,7 +466,6 @@ async function loadManifest(sourceInput, options = {}) {
         ok: true,
         manifest,
         source: resolvedSource,
-        fromFallback,
         itemStatuses
     };
 }
@@ -670,8 +654,8 @@ async function runConversion(params, emitProgress, internalOverrides = null) {
         destinationDir
     } = params || {};
 
-    const rawRecipe = recipeOverride || manifest || findRecipe(recipeId);
-    if (!rawRecipe) throw new Error(`Unknown converter recipe: ${recipeId}`);
+    const rawRecipe = recipeOverride || manifest;
+    if (!rawRecipe) throw new Error(`Missing converter manifest for recipe: ${recipeId || '(unknown)'}`);
     const recipe = validateRecipe(rawRecipe, source);
 
     if (!Array.isArray(itemIds) || itemIds.length === 0) {
@@ -887,10 +871,6 @@ async function runConversion(params, emitProgress, internalOverrides = null) {
 // ── IPC Registration ─────────────────────────────────────────────────────────
 
 function registerConverterIpc() {
-    ipcMain.handle('converter:get-catalog', async () => {
-        return getCatalog();
-    });
-
     ipcMain.handle('converter:get-known-repos', async () => {
         return {
             repos: getKnownRepos(),

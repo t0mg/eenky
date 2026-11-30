@@ -210,7 +210,6 @@ describe('Story Converter Catalog & Manifest Loading', function () {
 
             const res = await loadManifest({ type: 'known', id: 'lone-wolf-project-aon' }, { fetchImpl: mockFetch, historyPath });
             assert.strictEqual(res.ok, true);
-            assert.strictEqual(res.fromFallback, false);
             assert.strictEqual(res.source.repo, 'fnf/eenk-stories-lone-wolf');
             assert.strictEqual(res.source.ref, 'main');
             assert.strictEqual(res.itemStatuses['01'].built, true);
@@ -225,13 +224,13 @@ describe('Story Converter Catalog & Manifest Loading', function () {
             });
         });
 
-        it('falls back to built-in manifest on 404 ONLY for known repos, and fails for custom repos', async function () {
+        it('rejects cleanly on 404 for both known and custom repos', async function () {
             const mock404 = async () => ({ ok: false, status: 404, statusText: 'Not Found', text: async () => '' });
 
-            const knownRes = await loadManifest({ type: 'known', id: 'lone-wolf-project-aon' }, { fetchImpl: mock404, historyPath });
-            assert.strictEqual(knownRes.ok, true);
-            assert.strictEqual(knownRes.fromFallback, true);
-            assert.strictEqual(knownRes.manifest.id, 'lone-wolf-project-aon');
+            await assert.rejects(
+                () => loadManifest({ type: 'known', id: 'lone-wolf-project-aon' }, { fetchImpl: mock404, historyPath }),
+                /Could not find eenk-converter\.json in fnf\/eenk-stories-lone-wolf/
+            );
 
             await assert.rejects(
                 () => loadManifest({ type: 'github', input: 'someone/unknown-repo' }, { fetchImpl: mock404, historyPath }),

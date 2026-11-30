@@ -105,7 +105,6 @@ contextBridge.exposeInMainWorld('api', {
 
     // Story Converter IPCs
     converter: {
-        getCatalog: () => ipcRenderer.invoke('converter:get-catalog'),
         getKnownRepos: () => ipcRenderer.invoke('converter:get-known-repos'),
         loadManifest: (sourceInput) => ipcRenderer.invoke('converter:load-manifest', sourceInput),
         checkUpdates: () => ipcRenderer.invoke('converter:check-updates'),
