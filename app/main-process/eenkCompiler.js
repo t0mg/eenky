@@ -20,6 +20,102 @@ const { createEenkPackage } = require('./eenkPackage');
 // Default font size used when converting side-loaded TTF fonts to .epdfont
 const DEFAULT_FONT_SIZE = 14;
 
+// StoryMetadata::flags bit definitions (must match eenk/src/ui/StoryMetadata.h)
+const FLAG_HAS_MEDIA_SIDECAR = 1 << 0;
+const FLAG_AUTO_CHECKPOINT = 1 << 1;
+
+function parseStoryMetadata(inkContent, options = {}) {
+    const headerText = (inkContent || '').slice(0, 4000);
+    let title = '';
+    let author = '';
+
+    // Extract metadata from tags (typically inside /* */ block comments)
+    const titleMatch = headerText.match(/@title(?::|\s)\s*([^\n\r*]+)/i);
+    if (titleMatch) title = titleMatch[1].trim();
+
+    const authorMatch = headerText.match(/@author(?::|\s)\s*([^\n\r*]+)/i);
+    if (authorMatch) author = authorMatch[1].trim();
+
+    const fontMatch = headerText.match(/@font(?::|\s)\s*([^\n\r*]+)/i);
+    let originalFont = '';
+    let headerFont = '';
+    if (fontMatch) {
+        originalFont = fontMatch[1].trim();
+        // Strip trailing style suffix to derive clean family stem for header
+        headerFont = originalFont.replace(/-(regular|regula|bold|italic|bolditalic|medium)$/i, '');
+    }
+
+    const coverMatch = headerText.match(/@cover(?::|\s)\s*([^\n\r*]+)/i);
+    let coverFile = '';
+    if (coverMatch) {
+        coverFile = coverMatch[1].trim();
+    }
+    if (options.coverFile) {
+        coverFile = options.coverFile;
+    }
+
+    const thumbMatch = headerText.match(/@thumbnail(?::|\s)\s*([^\n\r*]+)/i);
+    let thumbnailFile = '';
+    if (thumbMatch) {
+        thumbnailFile = thumbMatch[1].trim();
+    }
+    if (options.thumbnailFile) {
+        thumbnailFile = options.thumbnailFile;
+    } else if (options.coverFile) {
+        thumbnailFile = options.coverFile;
+    }
+
+    let autoCheckpoint = false;
+    const autoCpMatch = headerText.match(/@auto-?checkpoint\b(?:(?::|[ \t]+)[ \t]*([^\n\r*]*))?/i);
+    if (autoCpMatch) {
+        const val = (autoCpMatch[1] || '').trim().toLowerCase();
+        autoCheckpoint = !(val === 'false' || val === '0' || val === 'no' || val === 'off');
+    }
+    if (typeof options.autoCheckpoint === 'boolean') {
+        autoCheckpoint = options.autoCheckpoint;
+    }
+
+    return {
+        title,
+        author,
+        originalFont,
+        headerFont,
+        coverFile,
+        thumbnailFile,
+        autoCheckpoint
+    };
+}
+
+function buildStoryMetadataHeader(meta, flags = 0, timestamp = Math.floor(Date.now() / 1000)) {
+    const header = Buffer.alloc(128);
+    // Magic "eenk" (0x6B6E6565)
+    header.writeUInt32LE(0x6B6E6565, 0);
+    // Version 1
+    header.writeUInt16LE(1, 4);
+    // Header Size 128
+    header.writeUInt16LE(128, 6);
+    // Title (max 63 bytes)
+    header.write(meta.title || '', 8, 63, 'utf8');
+    // Author (max 31 bytes)
+    header.write(meta.author || '', 72, 31, 'utf8');
+    // Timestamp
+    header.writeUInt32LE(timestamp, 104);
+    // Flags
+    header.writeUInt32LE(flags >>> 0, 108);
+    // Font Name Length + Font Name (max 15 bytes)
+    let headerFont = meta.headerFont || '';
+    let fontLen = Buffer.byteLength(headerFont, 'utf8');
+    while (fontLen > 15) {
+        headerFont = headerFont.slice(0, -1);
+        fontLen = Buffer.byteLength(headerFont, 'utf8');
+    }
+    header.writeUInt8(fontLen, 112);
+    if (fontLen > 0) {
+        header.write(headerFont, 113, fontLen, 'utf8');
+    }
+    return header;
+}
+
 // ── Binary resolution ────────────────────────────────────────────────────────
 
 function getInkDir() {
@@ -123,71 +219,23 @@ async function compileEenk(inkFilePath, onProgress = () => {}, options = {}) {
 
     // ── Generate eenk Metadata Header ──
     const inkContent = fs.readFileSync(inkFile, 'utf8');
-    const headerText = inkContent.slice(0, 4000);
-    let title = '';
-    let author = '';
-    let font = '';
+    const meta = parseStoryMetadata(inkContent, options);
+    const { title, author, originalFont, coverFile, thumbnailFile, autoCheckpoint } = meta;
 
-    // Extract metadata from tags (typically inside /* */ block comments)
-    const titleMatch = headerText.match(/@title(?::|\s)\s*([^\n\r*]+)/i);
-    if (titleMatch) title = titleMatch[1].trim();
-
-    const authorMatch = headerText.match(/@author(?::|\s)\s*([^\n\r*]+)/i);
-    if (authorMatch) author = authorMatch[1].trim();
-
-    const fontMatch = headerText.match(/@font(?::|\s)\s*([^\n\r*]+)/i);
-    let originalFont = '';
-    let headerFont = '';
-    if (fontMatch) {
-        originalFont = fontMatch[1].trim();
-        // Strip trailing style suffix to derive clean family stem for header
-        headerFont = originalFont.replace(/-(regular|regula|bold|italic|bolditalic|medium)$/i, '');
-    }
-
-    const coverMatch = headerText.match(/@cover(?::|\s)\s*([^\n\r*]+)/i);
-    let coverFile = '';
-    if (coverMatch) {
-        coverFile = coverMatch[1].trim();
-    }
-    if (options.coverFile) {
-        coverFile = options.coverFile;
-    }
-
-    const thumbMatch = headerText.match(/@thumbnail(?::|\s)\s*([^\n\r*]+)/i);
-    let thumbnailFile = '';
-    if (thumbMatch) {
-        thumbnailFile = thumbMatch[1].trim();
-    }
-    if (options.thumbnailFile) {
-        thumbnailFile = options.thumbnailFile;
-    } else if (options.coverFile) {
-        thumbnailFile = options.coverFile;
-    }
-
-    const header = Buffer.alloc(128);
-    // Magic "eenk" (0x6B6E6565)
-    header.writeUInt32LE(0x6B6E6565, 0);
-    // Version 1
-    header.writeUInt16LE(1, 4);
-    // Header Size 128
-    header.writeUInt16LE(128, 6);
-    // Title (max 63 bytes)
-    header.write(title, 8, 63, 'utf8');
-    // Author (max 31 bytes)
-    header.write(author, 72, 31, 'utf8');
-    // Timestamp
-    header.writeUInt32LE(Math.floor(Date.now() / 1000), 104);
-    // Flags (0 by default, can be extended for things like sidecar media files)
+    // Flags (0 by default, extended for sidecar media and auto-checkpoint)
     let flags = 0;
+    if (autoCheckpoint) {
+        flags |= FLAG_AUTO_CHECKPOINT;
+    }
     let hasMedia = false;
-    
+
     // Step 2b: Process Images
     try {
         onProgress(`Step 2.5: Packing images to .media sidecar...`);
         const sidecarWritten = await packImages(inkDir, jsonFile, coverFile, thumbnailFile, mediaFile);
         if (sidecarWritten) {
             hasMedia = true;
-            flags |= 1; // bit 0 = has_media_sidecar
+            flags |= FLAG_HAS_MEDIA_SIDECAR;
             onProgress(`✔ Media sidecar packed successfully: ${path.basename(mediaFile)}`);
         } else {
             onProgress(`✔ No images found to pack.`);
@@ -195,23 +243,11 @@ async function compileEenk(inkFilePath, onProgress = () => {}, options = {}) {
     } catch (e) {
         throw e;
     }
-    
-    header.writeUInt32LE(flags, 108);
-    // Font Name Length
-    let fontLen = Buffer.byteLength(headerFont, 'utf8');
-    while (fontLen > 15) {
-        headerFont = headerFont.slice(0, -1);
-        fontLen = Buffer.byteLength(headerFont, 'utf8');
-    }
-    header.writeUInt8(fontLen, 112);
-    // Font Name (max 15 bytes)
-    if (fontLen > 0) {
-        header.write(headerFont, 113, fontLen, 'utf8');
-    }
 
+    const header = buildStoryMetadataHeader(meta, flags);
     const binContent = fs.readFileSync(binFile);
     fs.writeFileSync(binFile, Buffer.concat([header, binContent]));
-    onProgress(`✔ Metadata Header prepended (Title: "${title || '(none)'}", Author: "${author || '(none)'}")`);
+    onProgress(`✔ Metadata Header prepended (Title: "${title || '(none)'}", Author: "${author || '(none)'}"${autoCheckpoint ? ', Auto-checkpoint: ON' : ''})`);
 
     // Analyze Memory Budget
     let numContainers = 0;
@@ -420,21 +456,29 @@ async function compileEenk(inkFilePath, onProgress = () => {}, options = {}) {
 
 // ── IPC registration ─────────────────────────────────────────────────────────
 
-ipcMain.handle('eenk:compile', async (event, inkFilePath, options = {}) => {
-    return new Promise((resolve, reject) => {
-        compileEenk(inkFilePath, msg => {
-            if (!event.sender.isDestroyed()) {
-                event.sender.send('eenk:compile-progress', msg);
-            }
-        }, options)
-            .then(result => resolve(result))
-            .catch(err => reject(err.message || String(err)));
+if (ipcMain) {
+    ipcMain.handle('eenk:compile', async (event, inkFilePath, options = {}) => {
+        return new Promise((resolve, reject) => {
+            compileEenk(inkFilePath, msg => {
+                if (!event.sender.isDestroyed()) {
+                    event.sender.send('eenk:compile-progress', msg);
+                }
+            }, options)
+                .then(result => resolve(result))
+                .catch(err => reject(err.message || String(err)));
+        });
     });
-});
 
-ipcMain.handle('eenk:check-inkcpp', async () => {
-    const inkcpp = getInkcppBinary();
-    return fs.existsSync(inkcpp);
-});
+    ipcMain.handle('eenk:check-inkcpp', async () => {
+        const inkcpp = getInkcppBinary();
+        return fs.existsSync(inkcpp);
+    });
+}
 
-module.exports = { compileEenk };
+module.exports = {
+    compileEenk,
+    parseStoryMetadata,
+    buildStoryMetadataHeader,
+    FLAG_HAS_MEDIA_SIDECAR,
+    FLAG_AUTO_CHECKPOINT
+};

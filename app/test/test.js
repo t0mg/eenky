@@ -144,3 +144,57 @@ describe('eenk Package (.eenk ZIP) creation', function () {
   });
 });
 
+describe('eenk Compiler metadata header (@autocheckpoint)', function () {
+  const {
+    parseStoryMetadata,
+    buildStoryMetadataHeader,
+    FLAG_HAS_MEDIA_SIDECAR,
+    FLAG_AUTO_CHECKPOINT
+  } = require('../main-process/eenkCompiler.js');
+
+  it('should default autoCheckpoint to false when tag is absent', function () {
+    const meta = parseStoryMetadata('/*\n  @title My Story\n  @author Jane\n*/\nHello.');
+    assert.strictEqual(meta.title, 'My Story');
+    assert.strictEqual(meta.author, 'Jane');
+    assert.strictEqual(meta.autoCheckpoint, false);
+
+    const hdr = buildStoryMetadataHeader(meta, 0);
+    assert.strictEqual(hdr.length, 128);
+    assert.strictEqual(hdr.readUInt32LE(0), 0x6B6E6565);
+    assert.strictEqual(hdr.readUInt32LE(108), 0);
+  });
+
+  it('should enable autoCheckpoint for bare @autocheckpoint and @auto-checkpoint', function () {
+    for (const tag of ['@autocheckpoint', '@AUTOCHECKPOINT', '@auto-checkpoint', '@autocheckpoint: true', '@autocheckpoint yes', '@autocheckpoint 1']) {
+      const meta = parseStoryMetadata(`/*\n  @title Dungeon\n  ${tag}\n*/\nStart.`);
+      assert.strictEqual(meta.autoCheckpoint, true, `expected true for "${tag}"`);
+    }
+  });
+
+  it('should disable autoCheckpoint for explicit falsy values and ignore partial word matches', function () {
+    for (const tag of ['@autocheckpoint false', '@autocheckpoint: false', '@autocheckpoint 0', '@autocheckpoint no', '@autocheckpoint off', '@autocheckpointfoo']) {
+      const meta = parseStoryMetadata(`/*\n  @title Dungeon\n  ${tag}\n*/\nStart.`);
+      assert.strictEqual(meta.autoCheckpoint, false, `expected false for "${tag}"`);
+    }
+  });
+
+  it('should pack FLAG_AUTO_CHECKPOINT (bit 1) alongside FLAG_HAS_MEDIA_SIDECAR (bit 0)', function () {
+    const meta = parseStoryMetadata('/*\n  @title Dungeon\n  @autocheckpoint\n*/\nStart.');
+    assert.strictEqual(meta.autoCheckpoint, true);
+
+    const flags = FLAG_HAS_MEDIA_SIDECAR | (meta.autoCheckpoint ? FLAG_AUTO_CHECKPOINT : 0);
+    const hdr = buildStoryMetadataHeader(meta, flags);
+    assert.strictEqual(FLAG_HAS_MEDIA_SIDECAR, 1);
+    assert.strictEqual(FLAG_AUTO_CHECKPOINT, 2);
+    assert.strictEqual(hdr.readUInt32LE(108), 3);
+  });
+
+  it('should allow options.autoCheckpoint to override header tag', function () {
+    const enabled = parseStoryMetadata('/*\n  @title Plain\n*/', { autoCheckpoint: true });
+    assert.strictEqual(enabled.autoCheckpoint, true);
+
+    const disabled = parseStoryMetadata('/*\n  @autocheckpoint\n*/', { autoCheckpoint: false });
+    assert.strictEqual(disabled.autoCheckpoint, false);
+  });
+});
+
