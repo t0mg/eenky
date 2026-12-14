@@ -128,11 +128,11 @@ jobs:
 
       - name: Install SDL2 (macOS)
         if: matrix.os == 'macos-latest'
-        run: brew install sdl2 sdl3 sdl2_image sdl2_ttf sdl2_gfx
+        run: brew install sdl2 sdl3
 
       - name: Install SDL2 (Linux)
         if: matrix.os == 'ubuntu-latest'
-        run: sudo apt-get update && sudo apt-get install -y libsdl2-dev libsdl2-image-dev libsdl2-ttf-dev libsdl2-gfx-dev rpm
+        run: sudo apt-get update && sudo apt-get install -y libsdl2-dev rpm
 
       - name: Install MSYS2 & SDL2 (Windows)
         if: matrix.os == 'windows-latest'
@@ -143,9 +143,6 @@ jobs:
           install: >-
             mingw-w64-x86_64-gcc
             mingw-w64-x86_64-SDL2
-            mingw-w64-x86_64-SDL2_image
-            mingw-w64-x86_64-SDL2_ttf
-            mingw-w64-x86_64-SDL2_gfx
             mingw-w64-x86_64-cmake
 
       - name: Add MSYS2 MinGW to PATH (Windows)
