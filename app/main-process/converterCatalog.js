@@ -22,6 +22,19 @@ const KNOWN_REPOS = [
             ref: 'main',
             manifestPath: DEFAULT_MANIFEST_FILENAME
         }
+    },
+    {
+        id: 'grey-star-the-wizard-project-aon',
+        name: 'Grey Star the Wizard (Project Aon)',
+        description: "Playable Ink ports of Ian Page's Grey Star the Wizard (World of Lone Wolf) gamebooks from Project Aon.",
+        author: 'fnf (port) / Ian Page (original)',
+        homepage: 'https://github.com/fnf/eenk-stories-grey-star-the-wizard',
+        source: {
+            type: 'github',
+            repo: 'fnf/eenk-stories-grey-star-the-wizard',
+            ref: 'main',
+            manifestPath: DEFAULT_MANIFEST_FILENAME
+        }
     }
 ];
 
