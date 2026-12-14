@@ -35,6 +35,19 @@ const KNOWN_REPOS = [
             ref: 'main',
             manifestPath: DEFAULT_MANIFEST_FILENAME
         }
+    },
+    {
+        id: 'freeway-warrior-project-aon',
+        name: 'Freeway Warrior (Project Aon)',
+        description: "Playable Ink ports of Joe Dever's Freeway Warrior gamebooks from Project Aon.",
+        author: 'fnf (port) / Joe Dever (original)',
+        homepage: 'https://github.com/fnf/eenk-stories-freeway-warrior',
+        source: {
+            type: 'github',
+            repo: 'fnf/eenk-stories-freeway-warrior',
+            ref: 'main',
+            manifestPath: DEFAULT_MANIFEST_FILENAME
+        }
     }
 ];
 

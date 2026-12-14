@@ -285,10 +285,12 @@ describe('Story Converter Catalog & Manifest Loading', function () {
 
         it('exposes known repos registry', function () {
             const repos = getKnownRepos();
-            assert.ok(Array.isArray(repos) && repos.length >= 2);
+            assert.ok(Array.isArray(repos) && repos.length >= 3);
             assert.strictEqual(repos[0].id, 'lone-wolf-project-aon');
             assert.strictEqual(repos[1].id, 'grey-star-the-wizard-project-aon');
             assert.strictEqual(repos[1].source.repo, 'fnf/eenk-stories-grey-star-the-wizard');
+            assert.strictEqual(repos[2].id, 'freeway-warrior-project-aon');
+            assert.strictEqual(repos[2].source.repo, 'fnf/eenk-stories-freeway-warrior');
         });
     });
 });
